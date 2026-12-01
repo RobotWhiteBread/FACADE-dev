@@ -56,8 +56,8 @@ studio's ground truth) and the unit tests:
 |  |  |
 | --- | --- |
 | Auto-detected box corners vs true corners | **≈1–1.6 px RMS** at 1920×1080. Limited by the camera: each camera pixel spans ~1.75 projector px on the box |
-| Projector pose from 12 corner clicks in the camera image | every model corner within **0.07–0.09 px RMS** of truth · centre within 1.5 mm · focal within 0.07 % |
-| The same from plain corner clicks, two of them wrong | mis-clicks rejected by RANSAC over minimal DLT solves; **0.14 px RMS** against truth |
+| Projector pose from 12 corner clicks in the camera image | every model corner within **0.07–0.14 px RMS** of truth · centre within 1–2.5 mm · focal within 0.1 % |
+| The same from plain corner clicks, two of them wrong | mis-clicks rejected by RANSAC over minimal DLT solves; **≈0.15 px RMS** against truth |
 | Structured-light decoding (Python ray-traced box) | median **0.026 px** |
 | Radiometric compensation on figured oak | brightness spread p90/p10 **9.5× → 2.4×** |
 | Objects placed on the sideboard | books and mug found with no prior "empty" frame |

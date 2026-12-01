@@ -46,6 +46,10 @@ try {
   const tabErr = await evaluate(`(() => { const errs = []; for (const t of ['map', 'content', 'calibrate', 'sense', 'studio', 'project']) { try { facade.ui.tab = t; facade.ui._buildTabs(); facade.ui.render(); } catch (e) { errs.push(t + ': ' + e.message); } } facade.ui.tab = 'map'; facade.ui._buildTabs(); facade.ui.render(); return errs; })()`);
   check('all panels render', tabErr.length === 0, tabErr.join(' | '));
 
+  // the projector window: its own WebGL context and pipeline, same picture
+  const pw = await evaluate(`(async () => { const a = facade.app; a.state.view.testPattern = true; a.projector.launch(); for (let i = 0; i < 80 && !a.projector.open; i++) await new Promise(r => setTimeout(r, 100)); if (!a.projector.open) return null; await new Promise(r => setTimeout(r, 800)); a.projector.render(); const r = a.projector.renderer, gl = r.getContext(), c = r.domElement; const buf = new Uint8Array(c.width * c.height * 4); gl.readPixels(0, 0, c.width, c.height, gl.RGBA, gl.UNSIGNED_BYTE, buf); let lit = 0; for (let i = 0; i < buf.length; i += 4) if (buf[i] + buf[i + 1] + buf[i + 2] > 30) lit++; const m = a.mainPipeline.readOutput(4); let lm = 0; for (let i = 0; i < m.data.length; i += 4) if (m.data[i] + m.data[i + 1] + m.data[i + 2] > 30) lm++; a.projector.win.close(); return { win: lit / (c.width * c.height), main: lm / (m.width * m.height) }; })()`);
+  check('projector window renders the same output', pw && pw.main > 0 && Math.abs(pw.win - pw.main) < 0.3 * pw.main, pw ? `lit ${(pw.win * 100).toFixed(2)}% vs main ${(pw.main * 100).toFixed(2)}%` : 'window did not open');
+
   // quads: auto-detect the faces of a white box (clean corners = crisp ground truth)
   await evaluate(`(() => { const a = facade.app; a.state.sim.object = 'box'; a.studio.rebuildObject(); a.state.model.source = 'box'; a.loadModel(); a.state.layers = []; a.state.view.testPattern = true; a.state.surfaces = []; a.changed('all'); })()`);
   const slBox = await evaluate(`facade.app.sl.capture({ phase: true, period: 16, steps: 6 }).then(r => ({ valid: r.validCount, frames: r.plan.frames.length, ms: r.ms }))`, { timeout: 300000 });

@@ -102,10 +102,18 @@ export class ProjectorWindow {
     const { width, height } = this.app.state.output;
     this.win = window.open('output.html', 'facade-projector', `popup=yes,width=${Math.min(width, 1280)},height=${Math.min(height, 720)}`);
     if (!this.win) { this.app.log('Pop-up blocked: allow pop-ups for the projector window.', 'warn'); return; }
-    this.win.addEventListener('load', () => this._init(), { once: true });
+    // the pop-up starts as about:blank and then loads output.html; wait for its canvas
+    const t0 = performance.now();
+    const tryInit = () => {
+      if (this.pipeline || !this.win || this.win.closed) return;
+      let c = null;
+      try { c = this.win.document.readyState !== 'loading' ? this.win.document.querySelector('canvas') : null; } catch { /* cross-document race */ }
+      if (c) this._init(c); else if (performance.now() - t0 < 8000) setTimeout(tryInit, 50);
+    };
+    tryInit();
   }
-  _init() {
-    const canvas = this.win.document.querySelector('canvas');
+  _init(canvas) {
+    if (this.pipeline) return;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(1);
     this.pipeline = new Pipeline(this.renderer, this.app, { label: 'projector' });

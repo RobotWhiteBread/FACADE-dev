@@ -46,8 +46,8 @@ From N ≥ 6 non-coplanar 3D↔2D correspondences ([pose.js](../src/math/pose.js
    edge can be 100 px off. Least squares would smear that error over every
    other point, and a median-based outlier test fails too, because the
    outlier inflates the median. Consensus doesn't. In the studio, twelve
-   plain corner clicks, two of them wrong, still solve to 0.14 px RMS against
-   ground truth, and the two bad clicks are reported.
+   plain corner clicks, two of them wrong, still solve to about 0.15 px RMS
+   against ground truth, and the two bad clicks are reported.
 
 With only coplanar points (a flat wall), or fewer than six, the lens has to be
 known roughly: from the throw ratio and lens shift on the spec sheet. The pose
@@ -65,10 +65,10 @@ comes from homography decomposition, and LM then refines the focal length.
   the back of the piece constrain the focal length far better than many points
   on one face.
 
-In the studio, twelve simulated clicks give a fit RMS of 0.13 px. Against
-ground truth, every corner of the model lands within **0.07–0.09 px RMS**. The
-projector centre is placed within 1.2–1.5 mm, and the focal length is within
-0.07 %.
+In the studio, twelve simulated clicks give a fit RMS of 0.07–0.16 px.
+Against ground truth, every corner of the model lands within **0.07–0.14 px
+RMS** across runs. The projector centre is placed within 1–2.5 mm, and the
+focal length is within 0.1 %.
 
 ## Rendering from the projector
 

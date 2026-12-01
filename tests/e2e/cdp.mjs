@@ -53,7 +53,7 @@ export async function openPage(port, url) {
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
   const evaluate = async (expression, { timeout = 120000 } = {}) => {
     const r = await Promise.race([
-      send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }),
+      send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }),
       new Promise((_, rej) => setTimeout(() => rej(new Error(`evaluate timeout: ${expression.slice(0, 80)}`)), timeout)),
     ]);
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
