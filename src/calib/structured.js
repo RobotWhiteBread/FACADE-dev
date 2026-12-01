@@ -13,8 +13,9 @@
 //        camera loop.
 
 import { makePlan, StructuredLightDecoder, rgbaToLuma, sampleCorrespondences, projectorToCamera } from '../math/graycode.js';
-import { ransacHomography, homographyDLT, applyH, quadIsConvex } from '../math/homography.js';
-import { convexHull, maxAreaQuad, orderQuad, refineQuadEdges, maskBoundary, largestComponent, dilate, erode } from '../math/geometry2d.js';
+import { ransacHomography, homographyDLT, applyH, quadIsConvex, refineHomography } from '../math/homography.js';
+import { convexHull, maxAreaQuad, orderQuad, refineQuadEdges, maskBoundary, largestComponent, dilate, erode, intersectLines } from '../math/geometry2d.js';
+import { inv3, matmul, det3, svd } from '../math/linalg.js';
 
 export class StructuredLight {
   constructor(app) { this.app = app; this.result = null; this.lut = null; this.busy = false; this.progress = 0; }
@@ -99,6 +100,28 @@ export class StructuredLight {
   }
 
   /**
+   * A human click on a corner: try faces in eight directions around it, keep
+   * the estimates that agree (the faces meeting at that corner all predict
+   * the same projector point), and return their mean. `toward` (optional)
+   * restricts the seeds to one side, e.g. the inside of a clicked quad.
+   */
+  camToProjCorner(at, { toward = null, r = 6 } = {}) {
+    const seeds = [];
+    if (toward) {
+      const d = [toward[0] - at[0], toward[1] - at[1]], L = Math.hypot(...d) || 1;
+      for (const a of [-0.5, 0, 0.5]) { const c = Math.cos(a), s = Math.sin(a); seeds.push([at[0] + (c * d[0] - s * d[1]) / L * r, at[1] + (s * d[0] + c * d[1]) / L * r]); }
+    } else for (let k = 0; k < 8; k++) seeds.push([at[0] + Math.cos(k * Math.PI / 4) * r, at[1] + Math.sin(k * Math.PI / 4) * r]);
+    const est = seeds.map((s) => this.camToProjOnFace(at, s)).filter(Boolean);
+    if (!est.length) return this.camToProj(at[0], at[1]);
+    let best = [];
+    for (const e of est) {
+      const grp = est.filter((f) => Math.hypot(f[0] - e[0], f[1] - e[1]) < 1.5);
+      if (grp.length > best.length) best = grp;
+    }
+    return [best.reduce((s, p) => s + p[0], 0) / best.length, best.reduce((s, p) => s + p[1], 0) / best.length];
+  }
+
+  /**
    * Find flat faces automatically. Sequential RANSAC on the correspondences:
    * the biggest set agreeing on one homography is a plane; remove it, repeat.
    */
@@ -115,7 +138,10 @@ export class StructuredLight {
       if (!fit || fit.count < total * minFraction) break;
       const inl = remaining.filter((_, j) => fit.inliers[j]);
       remaining = remaining.filter((_, j) => !fit.inliers[j]);
-      const plane = this._planeQuad(fit.H, threshold * 1.6);
+      // polish H on (a sample of) its inliers: the homology edge refinement needs it exact
+      const sub = inl.filter((_, k) => k % Math.max(1, Math.floor(inl.length / 3000)) === 0);
+      const Hr = refineHomography(fit.H, sub.map((q) => corr.cam[q]), sub.map((q) => corr.proj[q]), { maxIter: 15 });
+      const plane = this._planeQuad(Hr, threshold * 1.6);
       if (!plane) continue;
       const border = plane.proj.reduce((n, [x, y]) => n + (x < 4 || y < 4 || x > PW - 4 || y > PH - 4 ? 1 : 0), 0);
       plane.background = border >= 2;
@@ -123,8 +149,9 @@ export class StructuredLight {
       planes.push(plane);
       if (planes.filter((p) => !p.background || !rejectBackground).length >= maxPlanes) break;
     }
-    // make shared corners coincide so seams between faces close exactly
+    // shared edges from the homology of each pair of faces, then snap shared corners
     const all = planes.filter((p) => !(rejectBackground && p.background));
+    this.sharedEdges = refineSharedEdges(all);
     snapSharedCorners(all.map((p) => p.proj), 8);
     this.planes = planes;
     return { planes: all, rejected: planes.filter((p) => rejectBackground && p.background) };
@@ -156,7 +183,8 @@ export class StructuredLight {
 
   /** Projector-space quad from four camera clicks (TL, TR, BR, BL in the camera image). */
   quadFromCameraClicks(points) {
-    const proj = points.map(([u, v]) => this.camToProj(u, v));
+    const cx = points.reduce((s, p) => s + p[0], 0) / points.length, cy = points.reduce((s, p) => s + p[1], 0) / points.length;
+    const proj = points.map((p) => this.camToProjCorner(p, { toward: [cx, cy] }));
     if (proj.some((p) => !p)) return null;
     return proj;
   }
@@ -166,6 +194,67 @@ export class StructuredLight {
     const d = this.result; if (!d) return null;
     return { valid: d.validCount, total: d.width * d.height, ms: d.ms, frames: d.plan.frames.length };
   }
+}
+
+// ------------------------------------------------------------------ shared edges
+// Two flat faces A and B give camera→projector homographies H_A and H_B. The
+// camera→camera map G = H_B⁻¹·H_A is a *planar homology*: it fixes every point
+// of one line — the image of the line where the two planes meet — because
+// those points lie on both planes. Its two equal eigenvalues λ make G − λI
+// rank one, and the fixed line is that rank-one matrix's row space. So the
+// shared edge comes out of tens of thousands of correspondences at once,
+// instead of from a handful of boundary pixels.
+
+function cubicRealRoots(a, b, c) {
+  // λ³ + aλ² + bλ + c = 0  (returns real roots, plus the real part of a complex pair)
+  const p = b - a * a / 3, q = (2 * a * a * a) / 27 - (a * b) / 3 + c;
+  const disc = (q * q) / 4 + (p * p * p) / 27;
+  if (disc > 0) {
+    const s = Math.sqrt(disc), u = Math.cbrt(-q / 2 + s), v = Math.cbrt(-q / 2 - s);
+    return [u + v - a / 3, -(u + v) / 2 - a / 3];
+  }
+  const r = 2 * Math.sqrt(-p / 3), phi = Math.acos(Math.max(-1, Math.min(1, (3 * q) / (p * r))));
+  return [0, 1, 2].map((k) => r * Math.cos((phi - 2 * Math.PI * k) / 3) - a / 3);
+}
+
+export function homologyFixedLine(HA, HB) {
+  const Bi = inv3(HB); if (!Bi) return null;
+  let G = matmul(Bi, HA);
+  const d = det3(G); if (!Number.isFinite(d) || Math.abs(d) < 1e-300) return null;
+  const s = Math.cbrt(d); G = G.map((r) => r.map((v) => v / s));
+  const tr = G[0][0] + G[1][1] + G[2][2];
+  const minors = G[0][0] * G[1][1] - G[0][1] * G[1][0] + G[0][0] * G[2][2] - G[0][2] * G[2][0] + G[1][1] * G[2][2] - G[1][2] * G[2][1];
+  let best = null;
+  for (const lam of cubicRealRoots(-tr, minors, -1)) {
+    const M = G.map((r, i) => r.map((v, j) => v - (i === j ? lam : 0)));
+    const { S, V } = svd(M);
+    const ratio = S[1] / Math.max(S[0], 1e-300);
+    if (!best || ratio < best.ratio) best = { ratio, l: [V[0][0], V[1][0], V[2][0]] };
+  }
+  if (!best || best.ratio > 0.05) return null; // not a clean homology: the faces don't meet in view
+  const [a, b, c] = best.l, n = Math.hypot(a, b);
+  return { n: [a / n, b / n], c: c / n };
+}
+
+/** Replace quad edges that two faces share with their homology line; re-intersect corners. */
+export function refineSharedEdges(planes, { tol = 5 } = {}) {
+  const lineOf = (p, q) => { const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1; const n = [-dy / L, dx / L]; return { n, c: -(n[0] * p[0] + n[1] * p[1]) }; };
+  const lines = planes.map((pl) => pl.cam.map((p, k) => lineOf(p, pl.cam[(k + 1) % 4])));
+  let refined = 0;
+  for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
+    const L = homologyFixedLine(planes[i].H, planes[j].H);
+    if (!L) continue;
+    const near = (pl) => { for (let k = 0; k < 4; k++) { const a = pl.cam[k], b = pl.cam[(k + 1) % 4]; const da = Math.abs(L.n[0] * a[0] + L.n[1] * a[1] + L.c), db = Math.abs(L.n[0] * b[0] + L.n[1] * b[1] + L.c); if (da < tol && db < tol) return k; } return -1; };
+    const ki = near(planes[i]), kj = near(planes[j]);
+    if (ki < 0 || kj < 0) continue;
+    lines[i][ki] = L; lines[j][kj] = L; refined++;
+  }
+  planes.forEach((pl, i) => {
+    const q = [0, 1, 2, 3].map((k) => intersectLines(lines[i][(k + 3) % 4], lines[i][k]) || pl.cam[k]);
+    pl.cam = q;
+    pl.proj = orderQuad(q.map(([u, v]) => applyH(pl.H, u, v)));
+  });
+  return refined;
 }
 
 /** Average corners from different quads that are within tol px of each other. */

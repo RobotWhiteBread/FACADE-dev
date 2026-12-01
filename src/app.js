@@ -19,7 +19,9 @@ import { History, autosave, autoload, demoState, defaultState, serialize, deseri
 
 export class App {
   constructor({ canvas, fresh = false } = {}) {
-    this.state = (!fresh && autoload()) || demoState();
+    const saved = fresh ? null : autoload();
+    this.firstRun = !saved;
+    this.state = saved || demoState();
     this.history = new History();
     this.programs = createRegistry();
     this.common = createCommonUniforms();
@@ -143,7 +145,7 @@ export class App {
   }
 
   /** Simulate a careful human clicking landmarks in the camera image (sim only). */
-  simulatePoseClicks(n = 10) {
+  simulatePoseClicks(n = 10, { human = false } = {}) {
     if (!this.camera.isSim) throw new Error('Simulation only.');
     if (!this.sl.result) throw new Error('Run structured light first.');
     const C = this.studio.cameraTruth(), P = this.studio.projectorTruth();
@@ -173,7 +175,8 @@ export class App {
       const cc = pc ? projectPoint(C.K, C.R, C.t, pc) : v.c;
       const dir = [cc[0] - v.c[0], cc[1] - v.c[1]], L = Math.hypot(...dir) || 1;
       const seed = [v.c[0] + (dir[0] / L) * 6, v.c[1] + (dir[1] / L) * 6];
-      const p2 = this.sl.camToProjOnFace([v.c[0], v.c[1]], seed);
+      // human = only the click location is known (no idea which face is which)
+      const p2 = human ? this.sl.camToProjCorner([v.c[0], v.c[1]]) : this.sl.camToProjOnFace([v.c[0], v.c[1]], seed);
       if (p2) out.push({ p3: v.l.p, p2, label: v.l.part });
     }
     this.record();

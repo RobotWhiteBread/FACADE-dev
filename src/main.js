@@ -1,5 +1,6 @@
 import { App } from './app.js';
 import { UI } from './ui/ui.js';
+import { Tour } from './tour.js';
 
 const root = document.getElementById('app');
 const canvas = document.getElementById('viewport');
@@ -15,7 +16,11 @@ try {
   const params = new URLSearchParams(location.search);
   const app = new App({ canvas, fresh: params.has('fresh') });
   const ui = new UI(app, root);
-  window.facade = { app, ui }; // for the console and the end-to-end tests
+  const tour = new Tour(app, ui);
+  ui.tour = tour;
+  window.facade = { app, ui, tour }; // for the console and the end-to-end tests
+  const want = params.get('tour');
+  if (want === '1' || (want !== '0' && app.firstRun && !params.has('fresh'))) setTimeout(() => tour.run(), 900);
   const loop = (t) => {
     try { app.tick(t); ui.tick(); } catch (e) { console.error(e); app.log(`Render error: ${e.message}`, 'warn'); }
     requestAnimationFrame(loop);

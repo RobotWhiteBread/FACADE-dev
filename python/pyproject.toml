@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "facade-tools"
+version = "0.1.0"
+description = "FACADE: OpenCV structured-light calibration, projector-camera calibration, 3D scanning, and a generative video bridge for projection mapping."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.24", "opencv-python>=4.8"]
+
+[project.optional-dependencies]
+bridge = ["websockets>=13"]
+diffusion = ["websockets>=13", "torch>=2.1", "diffusers>=0.30", "transformers", "accelerate", "peft", "pillow"]
+test = ["pytest>=7", "websockets>=13"]
+
+[project.scripts]
+facade-calib = "facade_calib.cli:main"
+facade-bridge = "facade_gen.server:main"
+
+[tool.setuptools]
+packages = ["facade_calib", "facade_gen"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

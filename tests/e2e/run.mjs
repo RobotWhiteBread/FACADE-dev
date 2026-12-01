@@ -36,11 +36,15 @@ try {
   const ids = await evaluate('facade.app.programs.all().map(p => p.id)');
   for (const id of ids) {
     const before = logs.length;
-    await evaluate(`(() => { const a = facade.app; a.state.view.testPattern = false; a.state.layers = []; a.addLayer('${id}'); a.emit('layers'); })()`);
+    await evaluate(`(() => { const a = facade.app; a.state.view.testPattern = false; a.state.layers = []; a.addLayer('${id}'); facade.ui.tab = 'content'; a.emit('layers'); })()`);
     await wait(quick ? 250 : 600);
     const errs = logs.slice(before).filter((l) => /Shader Error|ERROR|exception/i.test(l.text) || l.type === 'exception');
     check(`program compiles: ${id}`, errs.length === 0, errs.slice(0, 1).map((l) => l.text.slice(0, 600)).join(''));
   }
+
+  // every side-panel tab renders
+  const tabErr = await evaluate(`(() => { const errs = []; for (const t of ['map', 'content', 'calibrate', 'sense', 'studio', 'project']) { try { facade.ui.tab = t; facade.ui._buildTabs(); facade.ui.render(); } catch (e) { errs.push(t + ': ' + e.message); } } facade.ui.tab = 'map'; facade.ui._buildTabs(); facade.ui.render(); return errs; })()`);
+  check('all panels render', tabErr.length === 0, tabErr.join(' | '));
 
   // quads: auto-detect the faces of a white box (clean corners = crisp ground truth)
   await evaluate(`(() => { const a = facade.app; a.state.sim.object = 'box'; a.studio.rebuildObject(); a.state.model.source = 'box'; a.loadModel(); a.state.layers = []; a.state.view.testPattern = true; a.state.surfaces = []; a.changed('all'); })()`);
@@ -64,6 +68,9 @@ try {
   const rep2 = await evaluate('facade.app.truthReport()');
   check('projector pose solves from camera clicks', pose.rms < 1.0, `fit RMS ${pose.rms.toFixed(3)} px (${pose.method})`);
   check('pose matches ground truth', rep2.poseRms < 1.5, `all model corners ${rep2.poseRms.toFixed(3)} px RMS, centre off ${rep2.centreErrMm.toFixed(1)} mm, focal ${rep2.focalErrPct.toFixed(2)}%`);
+
+  const human = await evaluate(`(() => { const a = facade.app; const keep = JSON.stringify(a.state.model); a.simulatePoseClicks(12, { human: true }); const s = a.solvePose(); const r = a.truthReport(); a.state.model = JSON.parse(keep); a.applyPose(); a.changed('gbuffer'); return { rms: s.rms, truth: r.poseRms }; })()`);
+  check('pose from plain corner clicks (no face hints)', human.truth < 2.0, `fit ${human.rms.toFixed(3)} px, truth ${human.truth.toFixed(3)} px RMS`);
 
   const rad = await evaluate(`facade.app.radiometric.capture().then(s => s)`, { timeout: 120000 });
   check('radiometric capture', rad.count > 1000 && rad.p95 > rad.p05, `gain spread ${(rad.p95 / rad.p05).toFixed(2)}× (p5 ${rad.p05.toFixed(3)}, p95 ${rad.p95.toFixed(3)})`);

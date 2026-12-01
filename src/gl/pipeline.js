@@ -677,8 +677,9 @@ export class Pipeline {
     const pos = [], col = [];
     const line = (a, b, c) => { pos.push(a[0], a[1], 0, b[0], b[1], 0); col.push(...c, ...c); };
     const snap = (p) => [Math.floor(p[0]) + 0.5, Math.floor(p[1]) + 0.5];
+    const quadsOn = st.mapping.mode !== 'model' || st.mapping.quadsWithModel;
     st.surfaces.forEach((s) => {
-      if (!s.visible) return;
+      if (!s.visible || !quadsOn) return;
       const q = (this.app.rigs ? this.app.rigs.surfaceCorners(s) : s.dst);
       const active = sel.surface === s.id;
       const c = active ? [1, 0.82, 0.2] : [0.35, 0.75, 1];

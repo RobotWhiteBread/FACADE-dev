@@ -77,8 +77,8 @@ vec3 frostM(Surf s, out float cov){
   float facet = smoothstep(0.0, 0.06, v.y - v.x);
   float fern = ridged(s.pos * 28.0 + vec3(0.0, 3.0, 0.0));
   float dens = smoothstep(0.4, 1.0, fern) * 0.7 + 0.3;
-  vec3 c = mix(vec3(0.5, 0.64, 0.82), vec3(0.95, 0.98, 1.0), dens);
-  c *= 0.75 + 0.25 * facet;
+  vec3 c = mix(vec3(0.16, 0.24, 0.36), vec3(0.95, 0.98, 1.0), pow(dens, 1.6));
+  c *= 0.6 + 0.4 * facet;
   float glint = step(0.982, hash11(v.z * 91.7 + floor(uTime * 0.7))) * pow(max(dot(s.nrm, Hvec(s)), 0.0), 6.0);
   c += vec3(1.2) * glint;
   c *= mix(0.55, 1.0, s.ao);
@@ -155,17 +155,21 @@ vec3 kintM(Surf s, out float cov){
   return mix(vec3(0.06, 0.06, 0.065), vec3(1.0, 0.72, 0.28) * sh, gold);
 }
 
+// Each material prefers a habitat; where several are active they compete for
+// territory instead of averaging into mud.
 vec4 shade(Surf s){
   vec3 base = vec3(0.42, 0.4, 0.37) * mix(0.6, 1.0, s.ao) * p_base;
-  vec3 sum = vec3(0.0); float wsum = 0.0; float cov; vec3 m;
-  if (uW[0] > 0.002) { m = frostM(s, cov); sum += m * cov * uW[0]; wsum += cov * uW[0]; }
-  if (uW[1] > 0.002) { m = driftM(s, cov); sum += m * cov * uW[1]; wsum += cov * uW[1]; }
-  if (uW[2] > 0.002) { m = slateM(s, cov); sum += m * cov * uW[2]; wsum += cov * uW[2]; }
-  if (uW[3] > 0.002) { m = emberM(s, cov); sum += m * cov * uW[3]; wsum += cov * uW[3]; }
-  if (uW[4] > 0.002) { m = mossM(s, cov); sum += m * cov * uW[4]; wsum += cov * uW[4]; }
-  if (uW[5] > 0.002) { m = verdM(s, cov); sum += m * cov * uW[5]; wsum += cov * uW[5]; }
-  if (uW[6] > 0.002) { m = kintM(s, cov); sum += m * cov * uW[6]; wsum += cov * uW[6]; }
-  vec3 col = wsum > 1.0 ? sum / wsum : base * (1.0 - wsum) + sum;
+  float open = s.ao, recess = 1.0 - s.ao;
+  vec3 acc = vec3(0.0); float tot = 0.0, coverMax = 0.0, cov; vec3 m;
+  #define ADD(i, fn, habitat) if (uW[i] > 0.002) { m = fn(s, cov); float w = uW[i] * cov * (habitat); w = w * w * w * w; acc += m * w; tot += w; coverMax = max(coverMax, cov); }
+  ADD(0, frostM, mix(0.35, 1.0, open) * (0.7 + 0.6 * s.convex))
+  ADD(1, driftM, mix(0.5, 1.0, open))
+  ADD(2, slateM, 1.0)
+  ADD(3, emberM, mix(0.6, 1.3, recess) + s.crease)
+  ADD(4, mossM, mix(0.25, 1.6, recess) + max(s.nrm.y, 0.0) * 0.4)
+  ADD(5, verdM, mix(0.6, 1.2, recess))
+  ADD(6, kintM, 1.0)
+  vec3 col = tot > 0.0 ? mix(base, acc / tot, coverMax) : base;
   return vec4(col * p_level, 1.0);
 }
 `,

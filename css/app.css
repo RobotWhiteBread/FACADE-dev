@@ -166,3 +166,11 @@ kbd { font-family: var(--mono); font-size: 10.5px; background: #0f1013; border: 
   .brand .tag { display: none; }
   .brand { min-width: 0; }
 }
+
+/* tour captions */
+#caption { position: absolute; left: 18px; bottom: 18px; max-width: min(520px, 52%); background: rgba(12, 13, 16, 0.86); border: 1px solid #3a3121; border-radius: 12px; padding: 12px 14px 10px; backdrop-filter: blur(6px); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); transition: opacity 0.4s, transform 0.4s; }
+#caption.hidden { opacity: 0; transform: translateY(8px); pointer-events: none; }
+#caption .cap-step { font: 600 10px var(--mono); color: var(--accent); letter-spacing: 0.14em; }
+#caption .cap-title { font-size: 17px; font-weight: 700; margin: 2px 0 4px; letter-spacing: -0.01em; }
+#caption .cap-text { color: #c9cbd0; font-size: 12.5px; line-height: 1.5; }
+#caption .cap-actions { margin-top: 8px; display: flex; justify-content: flex-end; }

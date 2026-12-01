@@ -224,3 +224,26 @@ test('one-euro filter smooths jitter', () => {
   for (let i = 0; i < 200; i++) last = f.filter(1 + (r() - 0.5) * 0.2, i / 60);
   close(last, 1, 0.05);
 });
+
+test('homology of two face homographies recovers their shared edge', async () => {
+  const { homologyFixedLine } = await import('../src/calib/structured.js');
+  const Kc = [900, 900, 640, 360], Kp = [1500, 1500, 960, 1000];
+  const cam = lookAtCV([-0.4, 1.2, 2.2], [0, 0.3, 0]), proj = lookAtCV([0.3, 1.1, 2.4], [0, 0.35, 0]);
+  const h = 0.6;
+  // front face z = 0.2 (y in [0, h]) and top face y = h (z in [-0.2, 0.2]) meet along y = h, z = 0.2
+  const front = (s, t) => [-0.5 + s, t * h, 0.2], top = (s, t) => [-0.5 + s, h, 0.2 - 0.4 * t];
+  const H = (face) => {
+    const src = [], dst = [];
+    for (const s of [0.05, 0.4, 0.8, 0.95]) for (const t of [0.1, 0.5, 0.9]) {
+      const X = face(s, t);
+      src.push(projectPoint(Kc, cam.R, cam.t, X).slice(0, 2)); dst.push(projectPoint(Kp, proj.R, proj.t, X).slice(0, 2));
+    }
+    return homographyDLT(src, dst);
+  };
+  const L = homologyFixedLine(H(front), H(top));
+  assert.ok(L, 'line found');
+  for (const s of [0, 0.3, 0.7, 1]) {
+    const [u, v] = projectPoint(Kc, cam.R, cam.t, [-0.5 + s, h, 0.2]);
+    close(L.n[0] * u + L.n[1] * v + L.c, 0, 1e-3, 'edge point on the homology line');
+  }
+});

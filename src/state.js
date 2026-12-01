@@ -65,7 +65,7 @@ export function defaultState() {
     channels: Array.from({ length: 8 }, (_, i) => ({ name: ['drawer', 'door', 'knob', 'fader', 'ch5', 'ch6', 'ch7', 'ch8'][i], value: 0, threshold: 0.5, smoothing: 0.15, source: 'manual' })),
     head: { source: 'fixed', eye: [0, 1.55, 2.6], trackerPose: null },
     audio: { enabled: false, gain: 1 },
-    sun: { lat: 51.48, lon: 0.0, north: 0, timeMode: 'now', hour: 15.5, dayOfYear: 172, speed: 0, weather: false, wind: 2.5, cloud: 0.1 },
+    sun: { lat: 51.48, lon: 0.0, north: 0, timeMode: 'fixed', hour: 16.0, dayOfYear: 200, speed: 0.25, weather: false, wind: 3.5, cloud: 0.1 },
     camloop: { sceneAware: false, sensitivity: 0.12, closedLoop: false, loopGain: 0.35, newtonsPer1000px: 8 },
     loads: [],
     generative: { url: 'ws://localhost:8765', prompt: 'weathered driftwood, salt crust, soft morning light', strength: 0.6, enabled: false },

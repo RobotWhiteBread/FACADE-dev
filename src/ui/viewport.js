@@ -91,6 +91,12 @@ export class Viewport {
     const dpr = r.getPixelRatio();
     if (this.panes.studio) {
       const p = this.panes.studio;
+      if (this.autoOrbit) {
+        const t = performance.now() / 1000, tg = this.controls.target;
+        if (!this._orbit) { const d = this.cam.position.clone().sub(tg); this._orbit = { r: Math.hypot(d.x, d.z), y: d.y, az: Math.atan2(d.x, d.z), t0: t }; }
+        const o = this._orbit, az = o.az + 0.42 * Math.sin((t - o.t0) * 0.16);
+        this.cam.position.set(tg.x + o.r * Math.sin(az), tg.y + o.y + 0.12 * Math.sin((t - o.t0) * 0.11), tg.z + o.r * Math.cos(az));
+      } else this._orbit = null;
       this.controls.enabled = true; this.controls.update();
       this.cam.aspect = p.w / p.h; this.cam.updateProjectionMatrix();
       const w = Math.max(16, Math.floor(p.w * dpr)), h = Math.max(16, Math.floor(p.h * dpr));
@@ -110,6 +116,7 @@ export class Viewport {
     }
     if (this.panes.camera) {
       const p = this.panes.camera;
+      if (app.camera.isSim && app.state.sim.enabled && !app.sl.busy && !app._radBusy && app.clock.frame % 2 === 0) app.studio.captureCamera(r);
       this._setViewport(p); r.setClearColor(0x121316, 1); r.clear();
       const tex = app.camera.texture();
       if (tex && p.content) {
@@ -137,8 +144,9 @@ export class Viewport {
       const clip = add(svg('clipPath', { id: 'clip-out' }));
       clip.appendChild(svg('rect', { x: P.x, y: P.y, width: P.w, height: P.h }));
       const g = add(svg('g', { 'clip-path': 'url(#clip-out)' }));
+      const quadsOn = app.state.mapping.mode !== 'model' || app.state.mapping.quadsWithModel;
       app.state.surfaces.forEach((s) => {
-        if (!s.visible) return;
+        if (!s.visible || (!quadsOn && app.selection.surface !== s.id)) return;
         const q = app.surfaceCorners(s).map((c) => this.outToScreen(c));
         const active = sel.surface === s.id;
         g.appendChild(svg('polygon', { points: q.map((p) => p.join(',')).join(' '), class: active ? 'quad active' : 'quad' }));
@@ -226,7 +234,7 @@ export class Viewport {
           this.camClicks = []; sel.tool = 'select'; app.emit('selection');
         }
       } else if (sel.tool === 'posecam' && app.poseHelper?.pending) {
-        const p2 = app.sl.camToProj(c[0], c[1]);
+        const p2 = app.sl.camToProjCorner(c);
         if (!p2) { app.log('No structured-light data under that click.', 'warn'); return; }
         app.record(); app.state.model.points.push({ p3: app.poseHelper.pending.p, p2, label: app.poseHelper.pending.part });
         app.poseHelper.pending = null; sel.tool = 'select'; app.emit('pose'); app.log(`Pose point added at (${p2[0].toFixed(2)}, ${p2[1].toFixed(2)}).`);

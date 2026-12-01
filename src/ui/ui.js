@@ -47,6 +47,7 @@ export class UI {
       this.viewSeg,
       h('div', { class: 'spacer' }),
       this.chips = h('div', { class: 'chips top' }),
+      button('▶ Tour', () => this.tour?.run(), { kind: 'ghost', title: 'Calibrate the studio automatically and show what the rig can do' }),
       button('Test pattern', () => { app.state.view.testPattern = !app.state.view.testPattern; this.render(); }, { kind: 'ghost', title: 'T' }),
       button('Projector ⧉', () => app.projector.launch(), { kind: 'primary', title: 'Open the output in its own window (P)' }),
     );
