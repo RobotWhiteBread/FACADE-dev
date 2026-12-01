@@ -41,6 +41,14 @@ From N ≥ 6 non-coplanar 3D↔2D correspondences ([pose.js](../src/math/pose.js
    are enforced, which is right for projectors and removes two degrees of
    freedom the data can't pin down.
 
+4. **RANSAC** over minimal six-point DLT solutions wraps all of this when
+   there are eight or more points. One corner clicked on the wrong side of an
+   edge can be 100 px off. Least squares would smear that error over every
+   other point, and a median-based outlier test fails too, because the
+   outlier inflates the median. Consensus doesn't. In the studio, twelve
+   plain corner clicks, two of them wrong, still solve to 0.14 px RMS against
+   ground truth, and the two bad clicks are reported.
+
 With only coplanar points (a flat wall), or fewer than six, the lens has to be
 known roughly: from the throw ratio and lens shift on the spec sheet. The pose
 comes from homography decomposition, and LM then refines the focal length.

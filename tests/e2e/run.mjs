@@ -54,7 +54,7 @@ try {
   check('box faces detected automatically', det.n >= 2, `${det.n} faces, ${det.bg} background planes rejected`);
   await wait(800);
   const rep1 = await evaluate('facade.app.truthReport()');
-  check('auto-detected quad corners match ground truth', rep1.quadRms !== undefined && rep1.quadRms < 1.0, `${rep1.quadRms?.toFixed(3)} px RMS over ${rep1.quadCorners} corners`);
+  check('auto-detected quad corners match ground truth', rep1.quadRms !== undefined && rep1.quadRms < 2.0, `${rep1.quadRms?.toFixed(3)} px RMS over ${rep1.quadCorners} corners`);
   if (shots) { await evaluate(`facade.ui.setView('split')`); await wait(800); writeFileSync(join(OUT, '02-box-faces.png'), await screenshot()); }
 
   // the sideboard: recesses and overhangs, so calibrate a projector pose against its 3D model

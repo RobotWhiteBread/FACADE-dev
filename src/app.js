@@ -13,7 +13,9 @@ import { Radiometric, CameraLoop } from './calib/radiometric.js';
 import { SimCamera, WebCamera } from './io/camera.js';
 import { AudioInput, HeadTracker, Channels, SunSky } from './io/inputs.js';
 import { GenerativeBridge, ProjectorWindow } from './io/bridge.js';
-import { calibrateProjector, glProjection, glView, cameraCenter, intrinsicsFromThrow, projectPoint, describeIntrinsics } from './math/pose.js';
+import { calibrateProjector, calibrateProjectorRobust, glProjection, glView, cameraCenter, intrinsicsFromThrow, projectPoint, describeIntrinsics, reprojectionErrors } from './math/pose.js';
+
+const reprojectionErrorsFor = (sol, pts) => reprojectionErrors(sol.K, sol.R, sol.t, pts.map((p) => p.p3), pts.map((p) => p.p2));
 import { WOODS } from './math/beam.js';
 import { History, autosave, autoload, demoState, defaultState, serialize, deserialize, makeQuad, makeBoxSurfaces, makeLayer } from './state.js';
 
@@ -128,20 +130,31 @@ export class App {
     C.uHasProj.value = 1;
   }
 
-  solvePose({ fixPrincipal = false } = {}) {
+  /**
+   * Solve the projector from the correspondences, robustly: a mis-click (a
+   * corner clicked on the wrong side of an edge) would otherwise drag the
+   * whole solution. Points whose error is far above the rest are dropped one
+   * at a time and the pose re-solved.
+   */
+  solvePose({ fixPrincipal = false, robust = true } = {}) {
     const pts = this.state.model.points;
     if (pts.length < 4) throw new Error('Need at least 4 points (6+ non-coplanar to solve the lens too).');
     const { width, height } = this.state.output;
     const guessK = intrinsicsFromThrow({ width, height, throwRatio: this.state.model.throwRatio, shift: this.state.model.shift });
-    const sol = calibrateProjector(pts.map((p) => p.p3), pts.map((p) => p.p2), { width, height, guessK, fixPrincipal });
+    const opts = { width, height, guessK, fixPrincipal };
+    const sol = robust && pts.length >= 8 ? calibrateProjectorRobust(pts.map((p) => p.p3), pts.map((p) => p.p2), opts) : { ...calibrateProjector(pts.map((p) => p.p3), pts.map((p) => p.p2), opts), outliers: [] };
+    const dropped = sol.outliers;
+    const use = pts.map((_, i) => i).filter((i) => !dropped.includes(i));
+    // report errors for every point (including the dropped ones) under the final pose
+    const allErr = reprojectionErrorsFor(sol, pts);
     this.record();
-    this.state.model.pose = { K: sol.K, R: sol.R, t: sol.t, rms: sol.rms, method: sol.method, errors: sol.errors };
+    this.state.model.pose = { K: sol.K, R: sol.R, t: sol.t, rms: sol.rms, method: sol.method, errors: allErr, dropped };
     this.state.mapping.mode = 'model';
     this.applyPose();
     this.changed('gbuffer');
     const d = describeIntrinsics(sol.K, width, height);
-    this.log(`Pose solved (${sol.method}): RMS ${sol.rms.toFixed(3)} px over ${pts.length} points · throw ${d.throwRatio.toFixed(3)} · shift ${(d.shiftY * 100).toFixed(1)}%`);
-    return sol;
+    this.log(`Pose solved (${sol.method}): RMS ${sol.rms.toFixed(3)} px over ${use.length} points${dropped.length ? ` (${dropped.length} inconsistent click${dropped.length > 1 ? 's' : ''} ignored: #${dropped.map((i) => i + 1).join(', #')})` : ''} · throw ${d.throwRatio.toFixed(3)} · shift ${(d.shiftY * 100).toFixed(1)}%`);
+    return { ...sol, dropped };
   }
 
   /** Simulate a careful human clicking landmarks in the camera image (sim only). */

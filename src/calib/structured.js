@@ -96,7 +96,9 @@ export class StructuredLight {
     const src = [], dst = [];
     n.src.forEach((p, i) => { const [u, v] = applyH(fit.H, p[0], p[1]); if (Math.hypot(u - n.dst[i][0], v - n.dst[i][1]) < threshold * 1.5) { src.push(p); dst.push(n.dst[i]); } });
     const H = src.length >= 12 ? homographyDLT(src, dst) : fit.H;
-    return applyH(H, at[0], at[1]);
+    const p = applyH(H, at[0], at[1]);
+    p.H = H;
+    return p;
   }
 
   /**
@@ -113,19 +115,28 @@ export class StructuredLight {
     } else for (let k = 0; k < 8; k++) seeds.push([at[0] + Math.cos(k * Math.PI / 4) * r, at[1] + Math.sin(k * Math.PI / 4) * r]);
     const est = seeds.map((s) => this.camToProjOnFace(at, s)).filter(Boolean);
     if (!est.length) return this.camToProj(at[0], at[1]);
-    let best = [];
-    for (const e of est) {
-      const grp = est.filter((f) => Math.hypot(f[0] - e[0], f[1] - e[1]) < 1.5);
-      if (grp.length > best.length) best = grp;
-    }
-    return [best.reduce((s, p) => s + p[0], 0) / best.length, best.reduce((s, p) => s + p[1], 0) / best.length];
+    // which plane did each estimate come from? (compare predictions a little way off)
+    const sig = (e) => [applyH(e.H, at[0] + 14, at[1]), applyH(e.H, at[0], at[1] + 14)];
+    const sigs = est.map(sig);
+    const samePlane = (i, j) => sigs[i].every((p, k) => Math.hypot(p[0] - sigs[j][k][0], p[1] - sigs[j][k][1]) < 2);
+    let best = null;
+    est.forEach((e, i) => {
+      const members = est.map((f, j) => j).filter((j) => Math.hypot(est[j][0] - e[0], est[j][1] - e[1]) < 1.5);
+      // count distinct planes in the cluster: a real corner is where several faces agree
+      const planes = [];
+      for (const j of members) if (!planes.some((k) => samePlane(j, k))) planes.push(j);
+      const score = planes.length * 100 + members.length;
+      if (!best || score > best.score) best = { score, members };
+    });
+    const pts = best.members.map((j) => est[j]);
+    return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
   }
 
   /**
    * Find flat faces automatically. Sequential RANSAC on the correspondences:
    * the biggest set agreeing on one homography is a plane; remove it, repeat.
    */
-  detectPlanes({ maxPlanes = 6, threshold = 1.6, minFraction = 0.03, rejectBackground = true } = {}) {
+  detectPlanes({ maxPlanes = 6, threshold = 1.6, minFraction = 0.03, rejectBackground = true, refineEdges = true } = {}) {
     const d = this.result; if (!d) throw new Error('capture first');
     const { width: PW, height: PH } = this.app.state.output;
     const corr = sampleCorrespondences(d, { stride: 3, max: 40000 });
@@ -151,7 +162,7 @@ export class StructuredLight {
     }
     // shared edges from the homology of each pair of faces, then snap shared corners
     const all = planes.filter((p) => !(rejectBackground && p.background));
-    this.sharedEdges = refineSharedEdges(all);
+    this.sharedEdges = refineEdges ? refineSharedEdges(all) : 0;
     snapSharedCorners(all.map((p) => p.proj), 8);
     this.planes = planes;
     return { planes: all, rejected: planes.filter((p) => rejectBackground && p.background) };

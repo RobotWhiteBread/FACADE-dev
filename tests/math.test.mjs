@@ -247,3 +247,18 @@ test('homology of two face homographies recovers their shared edge', async () =>
     close(L.n[0] * u + L.n[1] * v + L.c, 0, 1e-3, 'edge point on the homology line');
   }
 });
+
+test('robust projector calibration ignores a gross mis-click', async () => {
+  const { calibrateProjectorRobust } = await import('../src/math/pose.js');
+  const K = [1650, 1650, 975, 1010];
+  const { R, t } = lookAtCV([0.35, 0.55, 2.2], [0, 0.45, 0], [0, 1, 0]);
+  const r = rng(8);
+  const p3 = [];
+  for (const x of [-0.45, 0, 0.45]) for (const y of [0, 0.45, 0.9]) p3.push([x, y, (x + y) % 0.35]);
+  p3.push([-0.2, 0.3, 0.1], [0.2, 0.6, 0.15], [0.1, 0.1, 0.3]);
+  const p2 = p3.map((X) => { const [u, v] = projectPoint(K, R, t, X); return [u + (r() - 0.5) * 0.4, v + (r() - 0.5) * 0.4]; });
+  p2[4] = [p2[4][0] + 90, p2[4][1] - 30];   // a click on the wrong side of an edge
+  const sol = calibrateProjectorRobust(p3, p2, { width: 1920, height: 1080 });
+  assert.deepEqual(sol.outliers, [4]);
+  assert.ok(sol.rms < 0.5, `rms ${sol.rms}`);
+});

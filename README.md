@@ -6,6 +6,11 @@ FACADE is a projection-mapping rig that runs in a browser tab. It calibrates
 a projector against a real piece of furniture, then projects content that
 knows the object's geometry, its surface and what is sitting on it.
 
+**▶ [Live demo](https://robotwhitebread.github.io/FACADE-dev/)**: runs in the
+browser and calibrates a virtual room in front of you. Chrome or Edge with a
+decent GPU is best.
+[![ci](https://github.com/RobotWhiteBread/FACADE-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/RobotWhiteBread/FACADE-dev/actions/workflows/ci.yml)
+
 ![The head-tracked hollow: drawer fronts become lit cavities, ray-traced from the viewer's eye](docs/img/tour-06-hollow.jpg)
 
 It comes with a **virtual studio**: a digital twin of the room in which a
@@ -26,7 +31,7 @@ unit-tested.
 ## What it does
 
 | Area | Feature |
-|---|---|
+| --- | --- |
 | **Map** | Quads mapped through true per-pixel homographies, with sub-pixel corner editing (zoom to 40×, 0.1 px nudges), an alignment test pattern, masks, edge feather and choke, undo, and JSON save/load ([docs](docs/01-homography.md)) |
 | | Multi-face objects whose world-space content stays continuous around corners. *Fold → 3D* infers each face's 3D frame and the projector's focal length from the quads alone ([docs](docs/03-real-geometry.md)) |
 | | **Projector pose from a 3D model**: a projector is a camera running backwards. DLT, RQ and LM solve the lens and pose from ≥ 6 corners, then the model is rendered from the projector's eye, so recesses, bevels and moving drawers land exactly ([docs](docs/05-projector-pose.md)) |
@@ -48,10 +53,11 @@ unit-tested.
 From the end-to-end suite (`npm run test:e2e`, headless Chrome against the
 studio's ground truth) and the unit tests:
 
-| | |
-|---|---|
-| Auto-detected box corners vs true corners | **0.95 px RMS** at 1920×1080 |
+|  |  |
+| --- | --- |
+| Auto-detected box corners vs true corners | **≈1–1.6 px RMS** at 1920×1080. Limited by the camera: each camera pixel spans ~1.75 projector px on the box |
 | Projector pose from 12 corner clicks in the camera image | every model corner within **0.07–0.09 px RMS** of truth · centre within 1.5 mm · focal within 0.07 % |
+| The same from plain corner clicks, two of them wrong | mis-clicks rejected by RANSAC over minimal DLT solves; **0.14 px RMS** against truth |
 | Structured-light decoding (Python ray-traced box) | median **0.026 px** |
 | Radiometric compensation on figured oak | brightness spread p90/p10 **9.5× → 2.4×** |
 | Objects placed on the sideboard | books and mug found with no prior "empty" frame |
@@ -63,8 +69,8 @@ manual alignment, and when the camera is (and isn't) worth it.
 
 ## Tour
 
-| | |
-|---|---|
+|  |  |
+| --- | --- |
 | ![Structured light](docs/img/tour-01-structured-light.jpg) Gray-code and phase-shift capture of an uncalibrated sideboard | ![Faces found](docs/img/tour-02-faces.jpg) Faces found by sequential RANSAC on homographies |
 | ![Frost](docs/img/tour-05-material.jpg) "slowly frost over": frost nucleates on the real edges | ![Sun](docs/img/tour-07-sun.jpg) Afternoon sun through leaves at the true solar angle |
 | ![X-ray](docs/img/tour-08-xray.jpg) Joinery X-ray and shelf stress under the books the camera found | ![Drawer](docs/img/tour-12-drawer.jpg) A sensor-driven drawer: the mapping stays locked as it slides |
@@ -89,7 +95,7 @@ HTTPS. WebSerial and WebMIDI are Chrome/Edge features.
 
 ## Repository
 
-```
+```text
 index.html, output.html   operator UI and projector window
 src/math/                 linear algebra, homography, pose, structured light, sun, beams (pure, unit-tested)
 src/gl/                   the deferred projection pipeline and shared GLSL

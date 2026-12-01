@@ -14,7 +14,7 @@
 
 import {
   matmul, transpose, inv3, det3, svd, nullVector, rq3, rodrigues, rotationToRodrigues,
-  orthonormalize, levenbergMarquardt, sub, cross, normalize, norm, dot, matvec,
+  orthonormalize, levenbergMarquardt, sub, cross, normalize, norm, dot, matvec, rng,
 } from './linalg.js';
 
 export const Kmat = ([fx, fy, cx, cy]) => [[fx, 0, cx], [0, fy, cy], [0, 0, 1]];
@@ -176,6 +176,43 @@ export function calibrateProjector(p3, p2, opts = {}) {
   const sol = build(params);
   const errors = reprojectionErrors(sol.K, sol.R, sol.t, p3, p2);
   return { ...sol, errors, rms: rmsOf(errors), method, coplanar };
+}
+
+/**
+ * RANSAC over minimal 6-point DLT solutions, then the full LM solve on the
+ * consensus set. One mis-click (a corner taken from the wrong side of an
+ * edge) can be off by 100 px; least squares would smear that over every
+ * other point, and a median-based test is fooled because the outlier
+ * inflates the median. Consensus is not.
+ */
+export function calibrateProjectorRobust(p3, p2, opts = {}) {
+  const n = p3.length;
+  const all = p3.map((_, i) => i);
+  if (n < 8) return { ...calibrateProjector(p3, p2, opts), inliers: all, outliers: [] };
+  const thr = opts.threshold ?? 4;
+  const rand = rng(opts.seed ?? 17);
+  let best = null;
+  for (let it = 0; it < (opts.iterations ?? 500); it++) {
+    const idx = new Set(); while (idx.size < 6) idx.add(Math.floor(rand() * n));
+    const s = [...idx];
+    const q3 = s.map((i) => p3[i]);
+    if (planarity(q3).ratio < 0.04) continue;
+    let d;
+    try { d = decomposeProjection(dltProjection(q3, s.map((i) => p2[i]))); } catch { continue; }
+    if (!d.K.every(Number.isFinite) || d.K[0] <= 0) continue;
+    const err = reprojectionErrors(d.K, d.R, d.t, p3, p2);
+    const inl = all.filter((i) => err[i] < thr);
+    const cost = inl.reduce((a, i) => a + err[i], 0);
+    if (!best || inl.length > best.inl.length || (inl.length === best.inl.length && cost < best.cost)) best = { inl, cost };
+  }
+  const use = best && best.inl.length >= 6 ? best.inl : all;
+  let sol = calibrateProjector(use.map((i) => p3[i]), use.map((i) => p2[i]), opts);
+  // final consensus with the refined pose (may re-admit points the minimal fits were too noisy for)
+  const err = reprojectionErrors(sol.K, sol.R, sol.t, p3, p2);
+  const med = use.map((i) => err[i]).sort((a, b) => a - b)[Math.floor(use.length / 2)];
+  const inliers = all.filter((i) => err[i] < Math.max(1.5, 5 * med));
+  if (inliers.length !== use.length && inliers.length >= 6) sol = calibrateProjector(inliers.map((i) => p3[i]), inliers.map((i) => p2[i]), opts);
+  return { ...sol, inliers, outliers: all.filter((i) => !inliers.includes(i)) };
 }
 
 /** For 4–5 non-coplanar points with known K: try a ring of initial poses. */
