@@ -1,0 +1,16 @@
+{
+  "name": "facade",
+  "version": "0.1.0",
+  "description": "Projection mapping rig: calibrated homographies, structured-light auto-calibration, projector pose from 3D models, radiometric compensation and camera-in-the-loop content. Browser + WebGL2, no build step.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "node tests/e2e/run.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

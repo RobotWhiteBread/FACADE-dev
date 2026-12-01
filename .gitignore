@@ -38,3 +38,12 @@ desktop.ini
 # Editors
 .vscode/
 .idea/
+
+# Node
+node_modules/
+tests/e2e/out/
+
+# Local calibration captures and private settings (never published)
+captures/
+*.local.json
+.env
