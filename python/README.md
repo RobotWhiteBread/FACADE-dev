@@ -13,7 +13,7 @@ pytest -q
 ## facade_calib
 
 | Command | What it does |
-|---|---|
+| --- | --- |
 | `patterns --out DIR` | Write the Gray-code + phase-shift sequence as PNGs (for any player) |
 | `capture --out DIR --screen-x 1920 --camera 0` | Show each pattern full screen on the projector display and film it |
 | `decode DIR` | Per-camera-pixel projector coordinates → `decoded.npz` + a false-colour preview |
@@ -39,7 +39,13 @@ rendered from the projector's viewpoint; the server replies with JPEG frames
 already aligned to the object. The protocol is documented in
 [server.py](facade_gen/server.py).
 
-The mock backend and the protocol are covered by tests. The diffusion
-backends were written against the diffusers API (ControlNet img2img, LCM
-scheduler) but need model downloads and a GPU, so they are not exercised by
-the test suite.
+The mock backend and the protocol are covered by tests on every push. The
+`diffusers` backend (SD 1.5 + ControlNet depth + LCM-LoRA + TAESD, fp16) has
+been run on an RTX 4060 laptop GPU at about 2 fps for 512×288 frames:
+
+```bash
+python -m facade_gen.bench --backend diffusers --frames 12   # synthetic conditioning, prints fps
+node ../tests/e2e/generative.mjs --python "$(which python)"  # browser and server, end to end
+```
+
+It is not in CI: it needs ~3 GB of models and a CUDA GPU.

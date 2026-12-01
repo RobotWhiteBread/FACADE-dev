@@ -46,7 +46,8 @@ export class GenerativeBridge {
       else { this.tex.image?.close?.(); this.tex.image = bmp; }
       this.tex.needsUpdate = true;
       const C = this.app.common; C.tGen.value = this.tex; C.uHasGen.value = 1;
-      const now = performance.now(); this.fps = this.fps * 0.8 + 200 / Math.max(1, now - this.lastSend); this.inflight = false;
+      const now = performance.now(); this.frames = (this.frames || 0) + 1; this.latencyMs = now - this.lastSend;
+      this.fps = this.fps ? this.fps * 0.8 + 200 / Math.max(1, this.latencyMs) : 1000 / Math.max(1, this.latencyMs); this.inflight = false;
     };
     this.ws = ws;
   }

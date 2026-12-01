@@ -15,7 +15,7 @@ try {
   for (let i = 0; i < 100; i++) { if (await page.evaluate('!!window.facade').catch(() => false)) break; await new Promise((r) => setTimeout(r, 200)); }
   await new Promise((r) => setTimeout(r, 1000));
   const exprs = process.argv.slice(2).filter((a) => !a.endsWith('.png'));
-  for (const e of exprs) console.log(JSON.stringify(await page.evaluate(e, { timeout: 300000 }), null, 1));
+  for (const e of exprs) console.log(JSON.stringify(await page.evaluate(e, { timeout: 1100000 }), null, 1));
   const shot = process.argv.find((a) => a.endsWith('.png'));
   if (shot) { await new Promise((r) => setTimeout(r, 1500)); writeFileSync(join(OUT, shot), await page.screenshot()); }
   const errs = page.logs.filter((l) => l.type === 'error' || l.type === 'exception' || l.type === 'warning');

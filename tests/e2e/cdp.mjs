@@ -20,7 +20,7 @@ export async function launchChrome({ port = 9333, width = 1600, height = 1000, h
     `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`,
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
-    '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required',
+    '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
     ...(headless ? ['--headless=new'] : []), 'about:blank',
   ];
   const proc = spawn(exe, args, { stdio: 'ignore' });

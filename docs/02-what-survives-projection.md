@@ -4,7 +4,7 @@ Phase 2 asked for three sources to compare, and for an honest account of what
 survives the trip onto wood and painted drywall. The three sources:
 
 | Source | Program | What it is for |
-|---|---|---|
+| --- | --- | --- |
 | Slow organic field | `organic` | Domain-warped noise, evaluated in **world** space so it flows continuously around corners. It forgives calibration error. |
 | Hard geometric edges | `geometric` | 1-px lines in world space: a sweeping plane whose intersection with the object is one continuous line, a 3D checker, expanding shells. A calibration error shows as a kink exactly at the seam. |
 | Audio-reactive | `audio` | Microphone spectrum mapped onto the object's height, with bass pushing slow shells outward. *Water light* (`caustics`) is the calm version. |

@@ -20,6 +20,7 @@ export const appearance = {
     seamThreshold: { value: 0.12, min: 0.02, max: 0.5 },
     radius: { value: 6, min: 1, max: 30 },
     speed: { value: 0.3, min: 0, max: 2 },
+    level: { value: 0.55, min: 0.1, max: 1 },
   },
   glsl: /* glsl */ `
 vec3 Kat(vec2 suv){ return sampleData(tK, clamp(suv, vec2(0.0), vec2(1.0))).rgb; }
@@ -76,8 +77,9 @@ vec4 shade(Surf s){
     vec2 q = vec2(1.0 - s.suv.x, s.suv.y);
     T = mix(K, Kat(q), clamp(p_amount, 0.0, 1.0));
   }
-  // post divides by K and multiplies by the target gain, so hand it T / gain
-  return vec4(T / max(uCompScale, 1e-3), 1.0);
+  // post divides by K and multiplies by the target gain, so hand it T / gain.
+  // level < 1 leaves drive headroom: an edit can only brighten a pixel if it isn't already at full drive.
+  return vec4(T * p_level / max(uCompScale, 1e-3), 1.0);
 }
 `,
 };

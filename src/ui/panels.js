@@ -350,6 +350,13 @@ export function studioTab(app) {
   ['x', 'y', 'z'].forEach((a, i) => cm.add(sim.camera.pos, String(i), -3, 4, 0.01).name(`pos ${a}`));
   cm.add(sim.camera, 'hfov', 30, 100, 0.5); cm.add(sim.camera, 'exposure', 0.2, 6, 0.01); cm.add(sim.camera, 'noise', 0, 0.05, 0.001);
   g.add(sim, 'ambient', 0, 0.5, 0.001).name('room light');
+  const re = g.addFolder('Hardware realism');
+  re.add(sim.realism, 'enabled').name('real lens, sensor, latency');
+  re.add(sim.realism, 'k1', -0.4, 0.4, 0.005).name('camera k1 (radial)'); re.add(sim.realism, 'k2', -0.2, 0.2, 0.005).name('camera k2');
+  re.add(sim.realism, 'camGamma', 1.4, 2.8, 0.01).name('camera response γ'); re.add(sim.realism, 'vignette', 0, 1, 0.01);
+  re.add(sim.realism, 'blackLevel', 0, 0.1, 0.001).name('sensor black'); re.add(sim.realism, 'shot', 0, 0.05, 0.001).name('shot noise');
+  re.add(sim.realism, 'latency', 0, 6, 1).name('latency (frames)'); re.add(sim.realism, 'defocus', 0, 4, 0.05).name('projector defocus px');
+  re.add(sim.realism, 'focus', 1, 4, 0.01).name('focus distance m'); re.add(sim.realism, 'bounce', 0, 0.3, 0.005).name('room bounce');
   g.add(app.state.view, 'showTruth').name('show solved frustum');
   out.push(section('Parameters', host));
   return out;

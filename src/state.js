@@ -75,6 +75,8 @@ export function defaultState() {
       projector: { pos: [0.22, 1.18, 2.3], target: [0, 0.4, 0], throwRatio: 1.32, shift: 0.06, lumens: 1.0, black: 0.004 },
       camera: { pos: [-0.38, 1.3, 2.25], target: [0, 0.4, 0], hfov: 52, width: 1280, height: 720, exposure: 1.4, noise: 0.006 },
       ambient: 0.035,
+      // hardware realism: what a real projector + USB webcam add (off = ideal optics)
+      realism: { enabled: false, k1: 0.09, k2: 0.015, camGamma: 2.0, vignette: 0.35, blackLevel: 0.02, shot: 0.012, latency: 2, defocus: 1.2, focus: 2.35, bounce: 0.05 },
       props: [],
     },
     view: { mode: 'split', outlines: true, testPattern: false, affineDemo: false, showTruth: true },

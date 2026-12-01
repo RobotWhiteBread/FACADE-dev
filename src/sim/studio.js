@@ -27,6 +27,7 @@ ${LIB}
 uniform sampler2D tProj, tProjDepth;
 uniform mat4 uProjVP; uniform vec3 uProjPos;
 uniform float uGain, uBlack, uAmbient, uGamma, uRefDist, uProjOn;
+uniform float uFocus, uDefocus, uBounce; uniform vec2 uProjRes;
 uniform vec3 uColor; uniform float uWood, uSeed, uGloss; uniform vec3 uGrain, uLight, uDark;
 uniform vec3 uViewPos;
 layout(location = 0) out vec4 o;
@@ -62,8 +63,14 @@ void main(){
         float inv = texture(tProjDepth, uv).r;
         float occ = inv > 0.0 ? 1.0 / inv : 1e6;
         float lit = dist < occ + 0.004 + dist * 0.002 ? 1.0 : 0.0;
-        vec3 sig = texture(tProj, uv).rgb;
-        vec3 lin = pow(sig, vec3(uGamma)) + uBlack;
+        // a real lens has one focal plane; blur grows with distance from it
+        float blurPx = uDefocus > 0.0 ? 0.35 + uDefocus * abs(dist - uFocus) / max(uFocus, 0.1) / 0.1 : 0.0;
+        vec3 lin;
+        if (blurPx > 0.01) {
+          lin = pow(texture(tProj, uv).rgb, vec3(uGamma)) * 0.2;
+          for (int k = 0; k < 8; k++) { float a = float(k) * 0.7854; lin += pow(texture(tProj, uv + vec2(cos(a), sin(a)) * blurPx / uProjRes).rgb, vec3(uGamma)) * 0.1; }
+        } else lin = pow(texture(tProj, uv).rgb, vec3(uGamma));
+        lin += uBlack;
         vec3 L = normalize(uProjPos - vW);
         float cosi = max(dot(n, L), 0.0);
         vec3 irr = lin * uGain * cosi * (uRefDist * uRefDist) / (dist * dist) * lit;
@@ -72,6 +79,12 @@ void main(){
         spec = irr * pow(max(dot(n, normalize(L + V)), 0.0), 60.0) * uGloss;
       }
     }
+  }
+  // light bouncing around the room: every surface gets a little of the mean projected light
+  if (uBounce > 0.0 && uProjOn > 0.5) {
+    vec3 m = vec3(0.0);
+    for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) m += pow(texture(tProj, (vec2(i, j) + 0.5) / 4.0).rgb, vec3(uGamma));
+    E += m / 16.0 * uGain * uBounce;
   }
   o = vec4(alb * E + spec, 1.0);
 }
@@ -98,6 +111,43 @@ void main(){
 }
 `;
 
+// A real webcam, not an ideal one. The scene is rendered with a wider field of
+// view and resampled through a radial lens model; the sensor has a black
+// level, shot + read noise, vignetting and a response curve that is not sRGB.
+const CAMERA_FRAG = /* glsl */ `
+precision highp float;
+in vec2 vUv;
+${LIB}
+uniform sampler2D tSrc; uniform float uExposure, uSeed, uK1, uK2, uMargin, uVignette, uCamGamma, uBlackLevel, uShot, uRead;
+uniform vec2 uRes; uniform vec2 uF;
+layout(location = 0) out vec4 o;
+void main(){
+  vec2 px = vec2(vUv.x, 1.0 - vUv.y) * uRes;            // distorted pixel, y down
+  vec2 xd = (px - 0.5 * uRes) / uF;                       // normalised image coords
+  float r2 = dot(xd, xd);
+  vec2 xu = xd * (1.0 + uK1 * r2 + uK2 * r2 * r2);        // where that ray really came from
+  vec2 pu = 0.5 * uRes + xu * uF / uMargin;               // in the wider undistorted render
+  vec2 uv = vec2(pu.x / uRes.x, 1.0 - pu.y / uRes.y);
+  vec3 c = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? vec3(0.0) : texture(tSrc, uv).rgb;
+  float ru2 = dot(xu, xu);
+  c *= mix(1.0, 1.0 / ((1.0 + ru2) * (1.0 + ru2)), uVignette);
+  c = c * uExposure;
+  float n1 = hash21(gl_FragCoord.xy + uSeed * 91.7) - 0.5, n2 = hash21(gl_FragCoord.yx * 1.31 + uSeed * 17.3) - 0.5;
+  c += (n1 + n2) * (uRead + uShot * sqrt(max(c, 0.0)));
+  c = uBlackLevel + (1.0 - uBlackLevel) * pow(clamp(c, 0.0, 1.0), vec3(1.0 / uCamGamma));
+  o = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+`;
+
+/** Radial lens: x_u = x_d (1 + k1 r_d^2 + k2 r_d^4). Solve for x_d given x_u (Newton on r). */
+export function distortNormalized([xu, yu], k1, k2) {
+  const ru = Math.hypot(xu, yu);
+  if (ru < 1e-9 || (!k1 && !k2)) return [xu, yu];
+  let r = ru;
+  for (let i = 0; i < 20; i++) { const f = r * (1 + k1 * r * r + k2 * r ** 4) - ru, df = 1 + 3 * k1 * r * r + 5 * k2 * r ** 4; r -= f / df; }
+  return [xu * r / ru, yu * r / ru];
+}
+
 export class Studio {
   constructor(app) {
     this.app = app;
@@ -109,10 +159,13 @@ export class Studio {
       tProj: this.projTex, tProjDepth: { value: null }, uProjVP: { value: new THREE.Matrix4() }, uProjPos: { value: new THREE.Vector3() },
       uGain: { value: 1.0 }, uBlack: { value: 0.004 }, uAmbient: { value: 0.03 }, uGamma: { value: 2.2 }, uRefDist: { value: 2.4 }, uProjOn: { value: 1 },
       uViewPos: { value: new THREE.Vector3() },
+      uFocus: { value: 2.3 }, uDefocus: { value: 0 }, uBounce: { value: 0 }, uProjRes: { value: new THREE.Vector2(1920, 1080) },
     };
     this.projCam = new THREE.Camera(); this.projCam.matrixAutoUpdate = false; this.projCam.matrixWorldAutoUpdate = false;
     this.webcam = new THREE.Camera(); this.webcam.matrixAutoUpdate = false; this.webcam.matrixWorldAutoUpdate = false;
     this.depthRT = null;
+    this.camMat = shaderMat(CAMERA_FRAG, { tSrc: { value: null }, uExposure: { value: 1 }, uSeed: { value: 0 }, uK1: { value: 0 }, uK2: { value: 0 }, uMargin: { value: 1 }, uVignette: { value: 0 }, uCamGamma: { value: 2.2 }, uBlackLevel: { value: 0 }, uShot: { value: 0 }, uRead: { value: 0 }, uRes: { value: new THREE.Vector2() }, uF: { value: new THREE.Vector2() } });
+    this.camRing = []; this.camIndex = 0;
     this.toneMat = shaderMat(TONEMAP_FRAG, { tSrc: { value: null }, uExposure: { value: 1 }, uNoise: { value: 0 }, uSeed: { value: 0 }, uAces: { value: 1 } });
     this.depthMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: LIT_VERT, fragmentShader: DEPTH_FRAG, uniforms: { uProjPos: this.common.uProjPos }, side: THREE.DoubleSide });
     this._buildRoom();
@@ -179,6 +232,10 @@ export class Studio {
           b.position.y = 0.0175 + i * 0.035; b.rotation.y = (i - 1) * 0.08; m.add(b);
         });
         m.position.fromArray(pr.pos);
+      } else if (pr.type === 'paper') {
+        // a flat, dark sheet: unmeasured colour, (almost) no geometry change
+        m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.002, 0.12), this.material({ color: pr.color || '#5a3b2a' }));
+        m.position.set(pr.pos[0], pr.pos[1] + 0.001, pr.pos[2]);
       } else {
         m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 24, 16), this.material({ color: '#cc8844', gloss: 0.3 }));
         m.position.set(pr.pos[0], pr.pos[1] + 0.05, pr.pos[2]);
@@ -199,7 +256,17 @@ export class Studio {
     const f = c.width / (2 * Math.tan((c.hfov * Math.PI) / 360));
     const K = [f, f, c.width / 2, c.height / 2];
     const { R, t } = lookAtCV(c.pos, c.target);
-    return { K, R, t, width: c.width, height: c.height };
+    const r = this.app.state.sim.realism;
+    const dist = r?.enabled ? [r.k1, r.k2] : [0, 0];
+    return { K, R, t, width: c.width, height: c.height, dist };
+  }
+
+  /** Where the (possibly distorted) webcam sees a world point, in pixels. */
+  cameraProject(X) {
+    const C = this.cameraTruth();
+    const [u, v, z] = projectPoint(C.K, C.R, C.t, X);
+    const [xd, yd] = distortNormalized([(u - C.K[2]) / C.K[0], (v - C.K[3]) / C.K[1]], ...C.dist);
+    return [C.K[2] + xd * C.K[0], C.K[3] + yd * C.K[1], z];
   }
 
   _setCam(cam, { K, R, t, width, height }) {
@@ -220,6 +287,11 @@ export class Studio {
     this.common.uBlack.value = st.sim.projector.black;
     this.common.uAmbient.value = st.sim.ambient;
     this.common.uGamma.value = st.output.gamma;
+    const real = st.sim.realism;
+    this.common.uDefocus.value = real?.enabled ? real.defocus : 0;
+    this.common.uFocus.value = real?.focus ?? 2.3;
+    this.common.uBounce.value = real?.enabled ? real.bounce : 0;
+    this.common.uProjRes.value.set(P.width, P.height);
     this.projTex.value = outputTexture;
     // projector depth (shadow map): distance from the lens to the first surface
     if (!this.depthRT || this.depthRT.width !== P.width / 2) {
@@ -274,31 +346,57 @@ export class Studio {
     renderer.render(this.scene, camera);
   }
 
-  /** The virtual webcam. Returns a texture (sRGB, with sensor noise) and optionally the pixels. */
-  captureCamera(renderer, { read = false } = {}) {
-    const c = this.app.state.sim.camera;
+  /**
+   * The virtual webcam. Returns a texture and optionally the pixels. With
+   * realism on, frames come out of a short delay line, like a USB camera:
+   * the frame you get was exposed `latency` captures ago.
+   */
+  captureCamera(renderer, { read = false, reuse = false } = {}) {
+    const c = this.app.state.sim.camera, real = this.app.state.sim.realism;
+    if (reuse && this.camOut && this._capFrame === this.app.clock.frame) return { texture: this.camOut.texture, width: c.width, height: c.height };
+    this._capFrame = this.app.clock.frame;
+    const realOn = !!real?.enabled;
+    const margin = realOn ? 1.25 : 1;
     if (!this.camLin || this.camLin.width !== c.width || this.camLin.height !== c.height) {
-      this.camLin?.dispose(); this.camOut?.dispose();
+      this.camLin?.dispose(); this.camRing.forEach((t) => t.dispose()); this.camRing = [];
       this.camLin = makeRT(c.width, c.height, { type: THREE.HalfFloatType, depth: true });
-      this.camOut = makeRT(c.width, c.height, { type: THREE.UnsignedByteType });
     }
+    const latency = this.cameraLatency;
+    while (this.camRing.length < latency + 1) this.camRing.push(makeRT(c.width, c.height, { type: THREE.UnsignedByteType }));
     const C = this.cameraTruth();
-    this._setCam(this.webcam, C);
+    // with a distorted lens, render a wider field of view and resample it through the lens model
+    this._setCam(this.webcam, { ...C, K: [C.K[0] / margin, C.K[1] / margin, C.K[2], C.K[3]] });
     this.gizmos.visible = false;
     this.common.uViewPos.value.setFromMatrixPosition(this.webcam.matrixWorld);
     renderer.setRenderTarget(this.camLin); renderer.setClearColor(0x000000, 1); renderer.clear();
     renderer.render(this.scene, this.webcam);
-    const u = this.toneMat.uniforms;
-    u.tSrc.value = this.camLin.texture; u.uExposure.value = c.exposure; u.uNoise.value = c.noise; u.uSeed.value = Math.random() * 100; u.uAces.value = 0;
-    this.fs.render(renderer, this.toneMat, this.camOut);
-    if (!read) return { texture: this.camOut.texture, width: c.width, height: c.height };
+    const slot = this.camRing[this.camIndex % this.camRing.length];
+    if (realOn) {
+      const u = this.camMat.uniforms;
+      u.tSrc.value = this.camLin.texture;
+      u.uExposure.value = c.exposure; u.uSeed.value = Math.random() * 100; u.uK1.value = real.k1; u.uK2.value = real.k2; u.uMargin.value = margin;
+      u.uVignette.value = real.vignette; u.uCamGamma.value = real.camGamma; u.uBlackLevel.value = real.blackLevel; u.uShot.value = real.shot; u.uRead.value = c.noise;
+      u.uRes.value.set(c.width, c.height); u.uF.value.set(C.K[0], C.K[1]);
+      this.fs.render(renderer, this.camMat, slot);
+    } else {
+      const u = this.toneMat.uniforms;
+      u.tSrc.value = this.camLin.texture; u.uExposure.value = c.exposure; u.uNoise.value = c.noise; u.uSeed.value = Math.random() * 100; u.uAces.value = 0;
+      this.fs.render(renderer, this.toneMat, slot);
+    }
+    this.camIndex++;
+    const n = this.camRing.length;
+    const out = this.camRing[(((this.camIndex - 1 - latency) % n) + n) % n];
+    this.camOut = out;
+    if (!read) return { texture: out.texture, width: c.width, height: c.height };
     const buf = new Uint8Array(c.width * c.height * 4);
-    renderer.readRenderTargetPixels(this.camOut, 0, 0, c.width, c.height, buf);
+    renderer.readRenderTargetPixels(out, 0, 0, c.width, c.height, buf);
     // GL rows are bottom-up; flip to top-row-first like a real camera frame
     const row = c.width * 4, flipped = new Uint8Array(buf.length);
     for (let y = 0; y < c.height; y++) flipped.set(buf.subarray((c.height - 1 - y) * row, (c.height - y) * row), y * row);
-    return { texture: this.camOut.texture, width: c.width, height: c.height, data: flipped };
+    return { texture: out.texture, width: c.width, height: c.height, data: flipped };
   }
+
+  get cameraLatency() { const r = this.app.state.sim.realism; return r?.enabled ? Math.max(0, Math.round(r.latency)) : 0; }
 
   /** Display a linear RT through the tone mapper into the current viewport. */
   display(renderer, rt, exposure = 1.6, target = null) {

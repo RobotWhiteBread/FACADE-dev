@@ -63,8 +63,25 @@ class DiffusersBackend:
         self.torch = torch
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         dtype = torch.float16 if dev == "cuda" else torch.float32
-        cn = ControlNetModel.from_pretrained("lllyasviel/control_v11f1p_sd15_depth", torch_dtype=dtype)
-        self.pipe = StableDiffusionControlNetImg2ImgPipeline.from_pretrained(model or "stable-diffusion-v1-5/stable-diffusion-v1-5", controlnet=cn, torch_dtype=dtype, safety_checker=None).to(dev)
+        def load(cls, repo, **kw):
+            # fp16 weights are half the download; fall back if a repo has none
+            if dtype == torch.float16:
+                try:
+                    return cls.from_pretrained(repo, torch_dtype=dtype, variant="fp16", **kw)
+                except Exception:  # noqa: BLE001
+                    pass
+            return cls.from_pretrained(repo, torch_dtype=dtype, **kw)
+
+        cn = load(ControlNetModel, "lllyasviel/control_v11f1p_sd15_depth")
+        self.pipe = load(StableDiffusionControlNetImg2ImgPipeline, model or "stable-diffusion-v1-5/stable-diffusion-v1-5", controlnet=cn, safety_checker=None, requires_safety_checker=False).to(dev)
+        self.pipe.set_progress_bar_config(disable=True)
+        try:  # tiny autoencoder: decoding is a large share of each frame
+            from diffusers import AutoencoderTiny
+            self.pipe.vae = AutoencoderTiny.from_pretrained("madebyollin/taesd", torch_dtype=dtype).to(dev)
+        except Exception:  # noqa: BLE001 — optional speed-up
+            pass
+        if dev == "cuda":
+            self.pipe.unet.to(memory_format=torch.channels_last)
         try:  # LCM-LoRA: 4-step sampling, the difference between 1 fps and 8
             self.pipe.load_lora_weights("latent-consistency/lcm-lora-sdv1-5")
             self.pipe.scheduler = LCMScheduler.from_config(self.pipe.scheduler.config)
@@ -79,10 +96,23 @@ class DiffusersBackend:
         h, w = depth.shape
         W, H = (w // 8) * 8, (h // 8) * 8
         cond = Image.fromarray(cv2.resize(cv2.cvtColor(depth, cv2.COLOR_GRAY2RGB), (W, H)))
-        init = self.prev if self.prev is not None else Image.fromarray(cv2.resize(cv2.cvtColor(normal, cv2.COLOR_BGR2RGB), (W, H)))
+        # Every frame from noise with a fixed seed: stable for static geometry,
+        # and no img2img feedback loop (re-noising the previous output a dozen
+        # times drives it to high-contrast mush). header["feedback"] opts back in.
+        if self.prev is None or not header.get("feedback"):
+            # start from neutral grey shaded by the normals (no hue): colour comes from the prompt
+            n = normal.astype(np.float32) / 127.5 - 1.0
+            shade = np.clip(0.35 + 0.45 * (n[..., 1] * 0.5 + n[..., 0] * 0.7), 0, 1) * (depth > 0)
+            grey = (np.repeat(shade[..., None], 3, 2) * 255).astype(np.uint8)
+            init = Image.fromarray(cv2.resize(grey, (W, H)))
+            strength = 1.0  # first frame from pure noise: colour and material come from the prompt
+        else:
+            init = self.prev
+            strength = float(header.get("strength", 0.6))  # lower = steadier frame to frame
         g = self.torch.Generator(self.dev).manual_seed(int(header.get("seed", 42)))
-        out = self.pipe(prompt=header.get("prompt", ""), image=init, control_image=cond, strength=float(header.get("strength", 0.6)),
-                        num_inference_steps=self.steps, guidance_scale=self.guidance, generator=g, output_type="pil").images[0]
+        with self.torch.inference_mode():
+            out = self.pipe(prompt=header.get("prompt", ""), image=init, control_image=cond, strength=strength,
+                            num_inference_steps=self.steps, guidance_scale=self.guidance, controlnet_conditioning_scale=0.85, generator=g, output_type="pil").images[0]
         self.prev = out
         return cv2.resize(cv2.cvtColor(np.array(out), cv2.COLOR_RGB2BGR), (w, h))
 

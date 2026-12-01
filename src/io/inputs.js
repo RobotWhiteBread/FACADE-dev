@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { OneEuroVec, OneEuro } from '../math/filters.js';
 import { sunPosition, sunDirection, sunColor } from '../math/solar.js';
-import { lookAtCV } from '../math/pose.js';
+import { eyeFromLandmarks, parseSensorLine } from './sensing.js';
 
 // ------------------------------------------------------------------ audio
 export class AudioInput {
@@ -75,19 +75,10 @@ export class HeadTracker {
       const r = this.landmarker.detectForVideo(this.video, performance.now());
       const lm = r.faceLandmarks?.[0];
       if (lm) {
-        const w = this.video.videoWidth, h = this.video.videoHeight;
-        const a = lm[33], b = lm[263]; // outer eye corners
-        const ipdPx = Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
-        const hfov = (st.trackerHfov || 60) * Math.PI / 180;
-        const f = w / (2 * Math.tan(hfov / 2));
-        const Z = (f * 0.09) / Math.max(ipdPx, 1); // 90 mm outer-corner span (≈63 mm IPD)
-        const u = ((a.x + b.x) / 2) * w, v = ((a.y + b.y) / 2) * h;
-        const Xc = [(u - w / 2) / f * Z, (v - h / 2) / f * Z, Z];
         const tp = st.trackerPose || { pos: [0, 1.2, 2.4], target: [0, 1.2, 0] };
-        const { R } = lookAtCV(tp.pos, tp.target);
-        // world = Rᵀ·Xc + C
-        target = [0, 1, 2].map((i) => R[0][i] * Xc[0] + R[1][i] * Xc[1] + R[2][i] * Xc[2] + tp.pos[i]);
-        this.status = `tracking · ${Z.toFixed(2)} m`;
+        const r = eyeFromLandmarks(lm[33], lm[263], this.video.videoWidth, this.video.videoHeight, st.trackerHfov || 60, tp);
+        target = r.world;
+        this.status = `tracking · ${r.distance.toFixed(2)} m`;
       } else this.status = 'no face';
     }
     const f = this.filter.filter(target, t);
@@ -143,15 +134,9 @@ export class Channels {
     })();
   }
   _line(line) {
-    if (!line) return;
     const chans = this.app.state.channels;
-    const norm = (v) => (v > 1.0001 ? v / 1023 : v);
-    if (line.includes(':')) {
-      for (const part of line.split(/[,;]/)) {
-        const [name, val] = part.split(':'); const i = chans.findIndex((c) => c.name === name.trim());
-        if (i >= 0 && chans[i].source === 'serial') this.set(i, norm(parseFloat(val)));
-      }
-    } else line.split(',').forEach((v, i) => { if (chans[i]?.source === 'serial') this.set(i, norm(parseFloat(v))); });
+    const vals = parseSensorLine(line.trim(), chans.map((c) => c.name));
+    for (const [i, v] of Object.entries(vals)) if (chans[i].source === 'serial') this.set(+i, v);
   }
 
   async connectMIDI() {

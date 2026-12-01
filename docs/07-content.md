@@ -4,7 +4,7 @@ Every program is a GLSL function `vec4 shade(Surf s)` that receives the
 surface record for one projector pixel:
 
 | Field | Meaning |
-|---|---|
+| --- | --- |
 | `pos`, `nrm` | world position (m) and normal |
 | `uv`, `id`, `part` | surface or part coordinates |
 | `ao`, `convex`, `crease`, `edge` | geometry analysis from the projector's view: occlusion, convex edges, creases, distance to the nearest edge |
@@ -31,7 +31,7 @@ duration; "slowly" means about 45 s and "suddenly" about 3 s.
 Each material is a procedural shader conditioned on the real geometry:
 
 | Material | How the geometry drives it |
-|---|---|
+| --- | --- |
 | Frost | nucleates on edges and convex corners, then spreads inward |
 | Moss | wins in occluded recesses and on up-facing surfaces |
 | Embers | glow in the crevices |
@@ -58,8 +58,11 @@ Backends:
 
 The server also blends with the previous frame (projected flicker is
 fatiguing) and keeps the projector dark where there is no object. The
-diffusion backends were written against the diffusers API but not run in this
-repository's CI; the mock backend and the protocol are tested.
+`diffusers` backend has been run on an RTX 4060 laptop GPU at about 2 fps
+(512×288, four LCM steps, TAESD decoder), driven end to end by the browser
+(`node tests/e2e/generative.mjs`). It isn't part of CI because it needs ~3 GB
+of model downloads; the mock backend and the protocol are tested on every
+push.
 
 ## Head-tracked illusions
 

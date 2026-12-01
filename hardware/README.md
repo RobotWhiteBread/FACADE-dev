@@ -35,7 +35,7 @@ Any UVC webcam works. What matters:
 lines over USB serial; FACADE reads them with WebSerial (Chrome/Edge). Wire:
 
 | Sensor | Pin | Notes |
-|---|---|---|
+| --- | --- | --- |
 | Linear Hall sensor (A1324 / DRV5053) | A0 | Magnet on the drawer side, sensor on the carcass. Contactless and invisible |
 | Slide or string potentiometer | A1 | For long travel or a knob |
 | Reed switch | D2 | Doors: binary, debounced, internal pull-up |

@@ -50,22 +50,27 @@ unit-tested.
 
 ## Measured accuracy
 
-From the end-to-end suite (`npm run test:e2e`, headless Chrome against the
-studio's ground truth) and the unit tests:
+From the end-to-end suite (`npm run test:e2e`, headless Chrome, graded
+against the studio's ground truth). It runs twice: once with ideal optics,
+once with **hardware realism** (lens distortion, a non-sRGB sensor,
+vignetting, noise, 2-frame camera latency, projector defocus, room bounce;
+see [docs/08](docs/08-reality-check.md)).
 
-|  |  |
-| --- | --- |
-| Auto-detected box corners vs true corners | **≈1–1.6 px RMS** at 1920×1080. Limited by the camera: each camera pixel spans ~1.75 projector px on the box |
-| Projector pose from 12 corner clicks in the camera image | every model corner within **0.07–0.14 px RMS** of truth · centre within 1–2.5 mm · focal within 0.1 % |
-| The same from plain corner clicks, two of them wrong | mis-clicks rejected by RANSAC over minimal DLT solves; **≈0.15 px RMS** against truth |
-| Structured-light decoding (Python ray-traced box) | median **0.026 px** |
-| Radiometric compensation on figured oak | brightness spread p90/p10 **9.5× → 2.4×** |
-| Objects placed on the sideboard | books and mug found with no prior "empty" frame |
+| | Ideal optics | Hardware realism |
+| --- | --- | --- |
+| Projector pose from 12 corner clicks: every model corner vs truth | **0.07–0.14 px** RMS | **0.37–1.0 px** RMS |
+| Same from plain clicks, some wrong (RANSAC rejects them) | 0.08–0.19 px | 1.0–1.25 px |
+| Auto-detected box corners vs truth | 0.9–1.7 px | 2.7–3.6 px typical (a first guess, not final) |
+| Camera lens distortion, estimated from the decode alone | ≈ 0, left off | face residual 0.8–1.2 → 0.34 px |
+| Radiometric compensation on figured oak (flat field, p90/p10) | 9.5× → 2.35× | 7.5× → 2.33× |
+| Closed loop: unmeasured brown paper vs the oak around it | contrast 51 % → 22 % | 44–47 % → 32–36 % |
+| Objects placed on the sideboard / false objects under moving content | found / 0 | found / 0 |
+| Generative bridge (SD 1.5 + ControlNet-depth + LCM + TAESD, RTX 4060 laptop) | 2.4 fps at 512×288 | — |
 
-The studio has ideal optics. On real hardware, expect auto-detected corners of
-0.5–1.5 px and pose fits of 0.2–0.5 px; see
-[docs/04](docs/04-structured-light.md) for the honest comparison with careful
-manual alignment, and when the camera is (and isn't) worth it.
+Real hardware adds what the realism model doesn't have: geometry-accurate
+inter-reflection, auto-exposure drift, rolling shutter and specular finishes.
+[docs/04](docs/04-structured-light.md) compares all of this honestly with
+careful manual alignment, and says when the camera is (and isn't) worth it.
 
 ## Tour
 
@@ -74,6 +79,7 @@ manual alignment, and when the camera is (and isn't) worth it.
 | ![Structured light](docs/img/tour-01-structured-light.jpg) Gray-code and phase-shift capture of an uncalibrated sideboard | ![Faces found](docs/img/tour-02-faces.jpg) Faces found by sequential RANSAC on homographies |
 | ![Frost](docs/img/tour-05-material.jpg) "slowly frost over": frost nucleates on the real edges | ![Sun](docs/img/tour-07-sun.jpg) Afternoon sun through leaves at the true solar angle |
 | ![X-ray](docs/img/tour-08-xray.jpg) Joinery X-ray and shelf stress under the books the camera found | ![Drawer](docs/img/tour-12-drawer.jpg) A sensor-driven drawer: the mapping stays locked as it slides |
+| ![Generative](docs/img/generative-diffusers.jpg) Real diffusion (SD 1.5 + ControlNet-depth on an RTX 4060), conditioned on depth from the projector's viewpoint: "weathered driftwood" lands on the actual planks and bay | ![Presence](docs/img/tour-09-presence.jpg) Scene awareness with no sensors: the mug and books are found by the camera, left dark, and given virtual shadows |
 
 ## Using it with a real projector
 

@@ -58,7 +58,7 @@ export const caustics = {
   description: 'Barely-there caustics, as if light bounced off a basin of water. The room\'s sound gently disturbs the surface — conversation ripples it, silence stills it.',
   needs: ['audio'],
   params: {
-    intensity: { value: 0.35, min: 0, max: 1.5 },
+    intensity: { value: 0.9, min: 0, max: 2 },
     scale: { value: 3.0, min: 0.5, max: 12 },
     speed: { value: 0.25, min: 0, max: 2 },
     react: { value: 0.8, min: 0, max: 3 },
@@ -80,7 +80,7 @@ vec4 shade(Surf s){
   vec2 p = (s.pos.xz + s.pos.yy * vec2(0.35, -0.25)) * p_scale;
   p += vec2(snoise(vec3(p * 0.3, uTime * 0.2)), snoise(vec3(p * 0.3 + 7.0, uTime * 0.2))) * 0.15 * uAudio.x * p_react;
   float c = caustic(mod(p, 6.2831) + 6.2831, uTime * p_speed * stir);
-  vec3 col = p_tint * (0.03 + c * 0.9) * p_intensity * (0.5 + 0.5 * s.ao);
+  vec3 col = p_tint * (0.06 + c * 1.2) * p_intensity * (0.5 + 0.5 * s.ao);
   return vec4(col, 1.0);
 }
 `,

@@ -8,6 +8,8 @@ export class SimCamera {
   get ready() { return true; }
   async grabPattern(frame) {
     this.app.showPattern(frame);
+    // a camera with latency L only delivers the pattern on the (L+1)-th capture after it is shown
+    for (let k = 0; k < this.app.studio.cameraLatency; k++) { this.app.renderSimSync(); this.app.studio.captureCamera(this.app.renderer); }
     this.app.renderSimSync();
     return this.app.studio.captureCamera(this.app.renderer, { read: true });
   }

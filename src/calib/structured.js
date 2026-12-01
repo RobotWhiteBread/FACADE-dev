@@ -15,7 +15,7 @@
 import { makePlan, StructuredLightDecoder, rgbaToLuma, sampleCorrespondences, projectorToCamera } from '../math/graycode.js';
 import { ransacHomography, homographyDLT, applyH, quadIsConvex, refineHomography } from '../math/homography.js';
 import { convexHull, maxAreaQuad, orderQuad, refineQuadEdges, maskBoundary, largestComponent, dilate, erode, intersectLines } from '../math/geometry2d.js';
-import { inv3, matmul, det3, svd } from '../math/linalg.js';
+import { inv3, matmul, det3, svd, levenbergMarquardt } from '../math/linalg.js';
 
 export class StructuredLight {
   constructor(app) { this.app = app; this.result = null; this.lut = null; this.busy = false; this.progress = 0; }
@@ -51,9 +51,44 @@ export class StructuredLight {
       res.plan = plan; res.ms = performance.now() - t0; res.camW = first.width; res.camH = first.height;
       this.result = res;
       this.lut = projectorToCamera(res, width, height, 4);
+      try { res.distortion = this.estimateDistortion(); } catch { res.distortion = null; }
       return res;
     } finally { this.busy = false; }
   }
+
+  /**
+   * Camera lens distortion from the decode itself. Under a pinhole camera a
+   * flat face maps camera→projector by a homography; a real lens bends that
+   * map. So the radial coefficients are whatever makes the largest face
+   * homographic again: undistort, fit H, measure the residual, and let
+   * Levenberg–Marquardt pick k1, k2. Model (in camera px, centre c, scale s
+   * = half-diagonal): x_u = c + (x_d − c)(1 + k1 r² + k2 r⁴).
+   */
+  estimateDistortion({ max = 2500 } = {}) {
+    const d = this.result; if (!d) throw new Error('capture first');
+    const corr = sampleCorrespondences(d, { stride: 4, max: 30000 });
+    const fit = ransacHomography(corr.cam, corr.proj, { threshold: 5, iterations: 600, seed: 5, refine: false });
+    if (!fit || fit.count < 200) { this.distortion = null; return null; }
+    let idx = corr.cam.map((_, i) => i).filter((i) => fit.inliers[i]);
+    if (idx.length > max) { const st = idx.length / max; idx = Array.from({ length: max }, (_, k) => idx[Math.floor(k * st)]); }
+    const cam = idx.map((i) => corr.cam[i]), proj = idx.map((i) => corr.proj[i]);
+    const model = { cx: d.width / 2, cy: d.height / 2, s: Math.hypot(d.width, d.height) / 2 };
+    const residual = ([k1, k2]) => {
+      const u = cam.map((p) => undistortPoint(p, { ...model, k1, k2 }));
+      const H = homographyDLT(u, proj); if (!H) return new Array(cam.length * 2).fill(1e3);
+      const r = new Array(cam.length * 2);
+      u.forEach((p, i) => { const [x, y] = applyH(H, p[0], p[1]); r[2 * i] = x - proj[i][0]; r[2 * i + 1] = y - proj[i][1]; });
+      return r;
+    };
+    const rms0 = Math.sqrt(residual([0, 0]).reduce((a, v) => a + v * v, 0) / cam.length);
+    const { params } = levenbergMarquardt(residual, [0, 0], { maxIter: 25, step: 1e-4 });
+    const rms1 = Math.sqrt(residual(params).reduce((a, v) => a + v * v, 0) / cam.length);
+    // only accept it if it explains the data clearly better (a pinhole camera must come out ≈ 0)
+    this.distortion = rms1 < rms0 * 0.8 ? { ...model, k1: params[0], k2: params[1], rmsBefore: rms0, rmsAfter: rms1 } : null;
+    return { k1: params[0], k2: params[1], rmsBefore: rms0, rmsAfter: rms1, used: !!this.distortion };
+  }
+
+  undistort(p) { return this.distortion ? undistortPoint(p, this.distortion) : p; }
 
   /** Sub-pixel projector coordinate seen at camera pixel (u, v), by a local homography fit. */
   camToProj(u, v, radius = 9) {
@@ -140,6 +175,8 @@ export class StructuredLight {
     const d = this.result; if (!d) throw new Error('capture first');
     const { width: PW, height: PH } = this.app.state.output;
     const corr = sampleCorrespondences(d, { stride: 3, max: 40000 });
+    // fit in undistorted camera coordinates (lens distortion bends a face's map away from a homography)
+    if (this.distortion) corr.cam = corr.cam.map((p) => this.undistort(p));
     let remaining = corr.cam.map((_, i) => i);
     const total = remaining.length;
     const planes = [];
@@ -150,8 +187,10 @@ export class StructuredLight {
       const inl = remaining.filter((_, j) => fit.inliers[j]);
       remaining = remaining.filter((_, j) => !fit.inliers[j]);
       // polish H on (a sample of) its inliers: the homology edge refinement needs it exact
-      const sub = inl.filter((_, k) => k % Math.max(1, Math.floor(inl.length / 3000)) === 0);
-      const Hr = refineHomography(fit.H, sub.map((q) => corr.cam[q]), sub.map((q) => corr.proj[q]), { maxIter: 15 });
+      // least squares on every inlier first (normalised DLT), then LM on a subsample
+      const Hall = homographyDLT(inl.map((q) => corr.cam[q]), inl.map((q) => corr.proj[q])) || fit.H;
+      const sub = inl.filter((_, k) => k % Math.max(1, Math.floor(inl.length / 4000)) === 0);
+      const Hr = refineHomography(Hall, sub.map((q) => corr.cam[q]), sub.map((q) => corr.proj[q]), { maxIter: 20 });
       const plane = this._planeQuad(Hr, threshold * 1.6);
       if (!plane) continue;
       const border = plane.proj.reduce((n, [x, y]) => n + (x < 4 || y < 4 || x > PW - 4 || y > PH - 4 ? 1 : 0), 0);
@@ -174,22 +213,27 @@ export class StructuredLight {
     const t2 = thr * thr;
     for (let i = 0; i < W * Hh; i++) {
       if (!d.valid[i]) continue;
-      const x = (i % W) + 0.5, y = Math.floor(i / W) + 0.5;
+      const [x, y] = this.undistort([(i % W) + 0.5, Math.floor(i / W) + 0.5]);
       const [u, v] = applyH(H, x, y);
       if ((u - d.x[i]) ** 2 + (v - d.y[i]) ** 2 < t2) mask[i] = 1;
     }
+    // open (drop speckle), then close (fill the decode holes a real camera leaves)
     let m = dilate(erode(mask, W, Hh, 1), W, Hh, 1);
+    m = erode(dilate(m, W, Hh, 2), W, Hh, 2);
     const comp = largestComponent(m, W, Hh);
     if (comp.size < 200) return null;
     m = comp.mask;
-    const boundary = maskBoundary(m, W, Hh);
+    const boundary = maskBoundary(m, W, Hh).map((p) => this.undistort(p)); // straight edges live in undistorted space
     const hull = convexHull(boundary);
     if (hull.length < 4) return null;
     let quad = orderQuad(maxAreaQuad(hull));
     quad = refineQuadEdges(quad, boundary, { band: 5, iterations: 3 });
     const proj = orderQuad(quad.map(([u, v]) => applyH(H, u, v)));
     if (!quadIsConvex(proj)) return null;
-    return { cam: quad, proj, H, area: comp.size };
+    // a real face fills most of its quad; slivers and grazing faces don't
+    const qa = Math.abs(quad.reduce((acc, p, k) => { const q = quad[(k + 1) % 4]; return acc + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
+    if (qa < 1 || comp.size / qa < 0.55) return null;
+    return { cam: quad, camView: quad.map((p) => this.distortion ? distortPoint(p, this.distortion) : p), proj, H, area: comp.size };
   }
 
   /** Projector-space quad from four camera clicks (TL, TR, BR, BL in the camera image). */
@@ -242,20 +286,25 @@ export function homologyFixedLine(HA, HB) {
     const ratio = S[1] / Math.max(S[0], 1e-300);
     if (!best || ratio < best.ratio) best = { ratio, l: [V[0][0], V[1][0], V[2][0]] };
   }
-  if (!best || best.ratio > 0.05) return null; // not a clean homology: the faces don't meet in view
+  if (!best || best.ratio > 0.02) return null; // not a clean homology: the faces don't meet in view
   const [a, b, c] = best.l, n = Math.hypot(a, b);
   return { n: [a / n, b / n], c: c / n };
 }
 
 /** Replace quad edges that two faces share with their homology line; re-intersect corners. */
-export function refineSharedEdges(planes, { tol = 5 } = {}) {
+export function refineSharedEdges(planes, { agree = 1.2 } = {}) {
   const lineOf = (p, q) => { const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1; const n = [-dy / L, dx / L]; return { n, c: -(n[0] * p[0] + n[1] * p[1]) }; };
   const lines = planes.map((pl) => pl.cam.map((p, k) => lineOf(p, pl.cam[(k + 1) % 4])));
   let refined = 0;
   for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
     const L = homologyFixedLine(planes[i].H, planes[j].H);
     if (!L) continue;
-    const near = (pl) => { for (let k = 0; k < 4; k++) { const a = pl.cam[k], b = pl.cam[(k + 1) % 4]; const da = Math.abs(L.n[0] * a[0] + L.n[1] * a[1] + L.c), db = Math.abs(L.n[0] * b[0] + L.n[1] * b[1] + L.c); if (da < tol && db < tol) return k; } return -1; };
+    // The homology line is exact in theory but its position error scales with
+    // 1 / (how fast the two faces' maps diverge across the edge); with camera
+    // and projector close together that can be several pixels. So only let it
+    // replace an outline-fitted edge it agrees with to ~1 camera px — then it
+    // removes the outline's noise without importing its own ill-conditioning.
+    const near = (pl) => { for (let k = 0; k < 4; k++) { const a = pl.cam[k], b = pl.cam[(k + 1) % 4]; const da = Math.abs(L.n[0] * a[0] + L.n[1] * a[1] + L.c), db = Math.abs(L.n[0] * b[0] + L.n[1] * b[1] + L.c); if (da < agree && db < agree) return k; } return -1; };
     const ki = near(planes[i]), kj = near(planes[j]);
     if (ki < 0 || kj < 0) continue;
     lines[i][ki] = L; lines[j][kj] = L; refined++;
@@ -266,6 +315,17 @@ export function refineSharedEdges(planes, { tol = 5 } = {}) {
     pl.proj = orderQuad(q.map(([u, v]) => applyH(pl.H, u, v)));
   });
   return refined;
+}
+
+export function undistortPoint([x, y], { cx, cy, s, k1, k2 }) {
+  const u = (x - cx) / s, v = (y - cy) / s, r2 = u * u + v * v, f = 1 + k1 * r2 + k2 * r2 * r2;
+  return [cx + u * f * s, cy + v * f * s];
+}
+export function distortPoint([x, y], m) {
+  // invert undistortPoint by fixed-point iteration (the map is close to identity)
+  let p = [x, y];
+  for (let i = 0; i < 12; i++) { const q = undistortPoint(p, m); p = [p[0] + (x - q[0]), p[1] + (y - q[1])]; }
+  return p;
 }
 
 /** Average corners from different quads that are within tol px of each other. */

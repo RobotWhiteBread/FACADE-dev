@@ -116,7 +116,7 @@ export class Viewport {
     }
     if (this.panes.camera) {
       const p = this.panes.camera;
-      if (app.camera.isSim && app.state.sim.enabled && !app.sl.busy && !app._radBusy && app.clock.frame % 2 === 0) app.studio.captureCamera(r);
+      if (app.camera.isSim && app.state.sim.enabled && !app.sl.busy && !app._radBusy && app.clock.frame % 2 === 0) app.studio.captureCamera(r, { reuse: true });
       this._setViewport(p); r.setClearColor(0x121316, 1); r.clear();
       const tex = app.camera.texture();
       if (tex && p.content) {
@@ -174,7 +174,7 @@ export class Viewport {
     if (Cp?.content) {
       const g = add(svg('g', {}));
       for (const pl of app.sl.lastPlanes || []) {
-        const q = pl.cam.map((c) => this.camToScreen(c));
+        const q = (pl.camView || pl.cam).map((c) => this.camToScreen(c));
         g.appendChild(svg('polygon', { points: q.map((p) => p.join(',')).join(' '), class: pl.background ? 'plane bg' : 'plane' }));
       }
       this.camClicks.forEach((c, i) => { const [x, y] = this.camToScreen(c); g.appendChild(svg('circle', { cx: x, cy: y, r: 5, class: 'cam-click' })); const t = svg('text', { x: x + 8, y: y - 6, class: 'handle-num' }); t.textContent = String(i + 1); g.appendChild(t); });

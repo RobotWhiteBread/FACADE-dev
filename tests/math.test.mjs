@@ -262,3 +262,26 @@ test('robust projector calibration ignores a gross mis-click', async () => {
   assert.deepEqual(sol.outliers, [4]);
   assert.ok(sol.rms < 0.5, `rms ${sol.rms}`);
 });
+
+test('head tracking: eye corners in a webcam image give the eye position in the room', async () => {
+  const { eyeFromLandmarks } = await import('../src/io/sensing.js');
+  const tp = { pos: [0.1, 1.25, 2.4], target: [0, 1.1, 0] }, W = 640, H = 480, hfov = 60;
+  const f = W / (2 * Math.tan((hfov * Math.PI) / 360));
+  const { R, t } = lookAtCV(tp.pos, tp.target);
+  const eye = [0.35, 1.62, 1.1];
+  // the two outer eye corners, 90 mm apart, facing the camera
+  const toImg = (X) => { const [u, v] = projectPoint([f, f, W / 2, H / 2], R, t, X); return { x: u / W, y: v / H }; };
+  const right = R[0]; // camera x axis in world
+  const a = toImg(eye.map((v, i) => v - right[i] * 0.045)), b = toImg(eye.map((v, i) => v + right[i] * 0.045));
+  const r = eyeFromLandmarks(a, b, W, H, hfov, tp);
+  for (let i = 0; i < 3; i++) close(r.world[i], eye[i], 0.01, `axis ${i}`);
+});
+
+test('serial sensor lines parse to channel values', async () => {
+  const { parseSensorLine } = await import('../src/io/sensing.js');
+  const names = ['drawer', 'door', 'knob'];
+  assert.deepEqual(parseSensorLine('drawer:0.42,door:1', names), { 0: 0.42, 1: 1 });
+  assert.deepEqual(parseSensorLine('512,1023,0', names), { 0: 512 / 1023, 1: 1, 2: 0 });
+  assert.deepEqual(parseSensorLine('# closed stored', names), {});
+  assert.deepEqual(parseSensorLine('fader:0.5;knob:2.5', names), { 2: 2.5 / 1023 });
+});

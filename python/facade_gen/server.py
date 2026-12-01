@@ -57,7 +57,24 @@ class Bridge:
         self.frames = 0
         self.t_last = time.perf_counter()
 
+    @staticmethod
+    def normalise_depth(depth: np.ndarray) -> np.ndarray:
+        """Stretch the object's own depth range to the full scale (near = bright).
+
+        The browser encodes distance from the projector over a fixed 0.5–5 m
+        window, so a 40 cm deep sideboard occupies a narrow grey band. Depth
+        ControlNets are trained on full-range, per-image normalised maps.
+        """
+        m = depth > 0
+        if m.sum() < 16:
+            return depth
+        lo, hi = np.percentile(depth[m], [1, 99])
+        out = np.zeros_like(depth)
+        out[m] = np.clip((depth[m].astype(np.float32) - lo) / max(hi - lo, 1.0) * 215 + 40, 0, 255).astype(np.uint8)
+        return out
+
     def render(self, header, depth, normal) -> bytes:
+        depth = self.normalise_depth(depth)
         img = self.backend.generate(header, depth, normal)  # BGR uint8
         # temporal smoothing: diffusion output flickers; projected flicker is fatiguing
         if self.prev is not None and self.prev.shape == img.shape and self.temporal > 0:

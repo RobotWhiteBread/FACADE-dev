@@ -80,7 +80,7 @@ export function createCommonUniforms() {
     uLoads: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uLoadCount: { value: 0 },
     uLight: { value: new THREE.Vector3(0, 1.2, 0.6) },
     uProjVP: { value: new THREE.Matrix4() }, uProjPos: { value: new THREE.Vector3() }, uHasProj: { value: 0 },
-    uCompScale: { value: 0.5 },
+    uCompScale: { value: 0.5 }, uResponse: { value: 1 },
     tDigits: { value: null },
     tGobo: { value: blackData() },
     tCorr: { value: blackData(1, 1, 1) }, uHasCorr: { value: 0 },
@@ -294,7 +294,7 @@ const POST_FRAG = /* glsl */ `
 precision highp float;
 in vec2 vUv;
 uniform sampler2D tContent, tMask, tG0, tEdge, tK, tCorr;
-uniform float uComp, uCompScale, uHasK, uHasCorr, uMaster, uGamma, uBlackLift, uShowAll;
+uniform float uComp, uCompScale, uHasK, uHasCorr, uMaster, uGamma, uBlackLift, uShowAll, uResponse;
 layout(location = 0) out vec4 o;
 void main(){
   vec3 D = max(texture(tContent, vUv).rgb, 0.0);
@@ -307,7 +307,8 @@ void main(){
     // projector pixel returns per unit drive (surface colour × falloff).
     // To look like a uniform surface of gain uCompScale: P = D·scale / K.
     vec3 K = max(texture(tK, suv).rgb, 1e-3);
-    vec3 Pc = D * uCompScale / K;
+    // invert the measured response too: C = A + K·P^g  =>  P = (D·scale / K)^(1/g)
+    vec3 Pc = pow(max(D * uCompScale / K, 0.0), vec3(1.0 / max(uResponse, 0.1)));
     // soft-clip: keep hue when a channel would exceed 1 (dark grain)
     float mx = max(max(Pc.r, Pc.g), Pc.b);
     Pc = mx > 1.0 ? mix(Pc / mx, min(Pc, vec3(1.0)), 0.35) : Pc;
@@ -333,6 +334,7 @@ void main(){
   if (uKind == 0) v = vec3(0.0);
   else if (uKind == 1) v = vec3(1.0);
   else if (uKind == 2) { int g = c ^ (c >> 1); v = vec3(float(((g >> uBit) & 1) ^ uInv)); }
+  else if (uKind == 5) { v = vec3((uAxis == 0) == (float(p.x) < uRes.x * 0.5) ? 1.0 : 0.0); }
   else if (uKind == 3) { float x = float(c) + 0.5; v = vec3(pow(0.5 + 0.5 * cos(6.28318530718 * x / uPeriod - 6.28318530718 * uStep / uSteps), 1.0 / uGamma)); }
   else v = pow(clamp(uSolid, 0.0, 1.0), vec3(1.0 / uGamma));
   if (uUseMask > 0.5) v *= texture(tMask, vUv).r;
@@ -398,7 +400,7 @@ export class Pipeline {
     this.maskMat = shaderMat(MASK_FRAG, { uRes: { value: new THREE.Vector2() }, tVerts: { value: vt }, uVertTex: { value: 1 }, uPolys: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uPolyCount: { value: 0 } });
     this.postMat = shaderMat(POST_FRAG, {
       tContent: { value: null }, tMask: { value: null }, tG0: { value: null }, tEdge: { value: null },
-      tK: C.tK, tCorr: C.tCorr, uHasK: C.uHasK, uHasCorr: C.uHasCorr,
+      tK: C.tK, tCorr: C.tCorr, uHasK: C.uHasK, uHasCorr: C.uHasCorr, uResponse: C.uResponse,
       uComp: { value: 0 }, uCompScale: { value: 0.5 }, uMaster: { value: 1 }, uGamma: { value: 2.2 }, uBlackLift: { value: 0 }, uShowAll: { value: 0 },
     });
     this.patternMat = shaderMat(PATTERN_FRAG, {
@@ -663,7 +665,7 @@ export class Pipeline {
 
   _renderPattern() {
     const f = this.pattern, u = this.patternMat.uniforms;
-    u.uKind.value = { black: 0, white: 1, gray: 2, phase: 3, solid: 4 }[f.kind] ?? 0;
+    u.uKind.value = { black: 0, white: 1, gray: 2, phase: 3, solid: 4, half: 5 }[f.kind] ?? 0;
     u.uAxis.value = f.axis === 'y' ? 1 : 0; u.uBit.value = f.bit || 0; u.uInv.value = f.inv ? 1 : 0;
     u.uPeriod.value = f.period || 16; u.uStep.value = f.step || 0; u.uSteps.value = f.steps || 4;
     u.uGamma.value = this.app.state.output.gamma;

@@ -173,7 +173,7 @@ export class App {
       return !hit || hit.distance > dist - 0.004;
     };
     const partCentre = (name) => { const part = obj.parts.find((q) => q.name === name); return part ? part.mesh.getWorldPosition(new THREE.Vector3()).toArray() : null; };
-    const cand = lms.map((l) => ({ l, c: projectPoint(C.K, C.R, C.t, l.p), p: projectPoint(P.K, P.R, P.t, l.p) }))
+    const cand = lms.map((l) => ({ l, c: this.studio.cameraProject(l.p), p: projectPoint(P.K, P.R, P.t, l.p) }))
       .filter(({ c, p }) => c[2] > 0 && c[0] > 12 && c[1] > 12 && c[0] < C.width - 12 && c[1] < C.height - 12 && p[0] > 12 && p[1] > 12 && p[0] < P.width - 12 && p[1] < P.height - 12)
       .filter(({ l }) => visibleFrom(camC, l.p) && visibleFrom(projC, l.p));
     // spread the picks: farthest-point sampling in projector space
@@ -185,7 +185,7 @@ export class App {
       const v = pool.splice(bi, 1)[0];
       // the click lands on the corner; the face is identified from a point 6 px inside the part
       const pc = partCentre(v.l.part);
-      const cc = pc ? projectPoint(C.K, C.R, C.t, pc) : v.c;
+      const cc = pc ? this.studio.cameraProject(pc) : v.c;
       const dir = [cc[0] - v.c[0], cc[1] - v.c[1]], L = Math.hypot(...dir) || 1;
       const seed = [v.c[0] + (dir[0] / L) * 6, v.c[1] + (dir[1] / L) * 6];
       // human = only the click location is known (no idea which face is which)
@@ -294,6 +294,7 @@ export class App {
     this._updateLoads();
     // render: the main pipeline (operator preview + studio projector), then the projector window
     this.mainPipeline.render();
+    if (!this.sl.busy && !this._radBusy) this.camloop.record();
     if (this.state.sim.enabled) this.studio.update(this.renderer, this.mainPipeline.output.texture);
     this.projector.render();
     if (!this.sl.busy && !this._radBusy) this.camloop.step().catch((e) => this.log(`Camera loop: ${e.message}`, 'warn'));

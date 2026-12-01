@@ -50,10 +50,10 @@ Measured in the virtual studio, where the ground truth is known, and in the
 unit tests:
 
 | What | Result |
-|---|---|
+| --- | --- |
 | Decoding, phase shift, synthetic plane with blur + noise (JS unit test) | mean error < 0.5 projector px per camera pixel |
 | Decoding, Python ray-traced box | median 0.026 px, 95th percentile 0.056 px |
-| Auto-detected box corners vs true corners (studio, 1920×1080) | **≈1–1.6 px RMS** (each camera pixel spans ~1.75 projector px on the box) |
+| Auto-detected box corners vs true corners (studio, 1920×1080) | **1.2–1.4 px RMS**, stable across captures (each camera pixel spans ~1.75 projector px on the box) |
 | Projector pose from 12 corner clicks in the camera image | fit 0.07–0.16 px; **every model corner within 0.07–0.14 px RMS of truth**; projector centre within 1–2.5 mm; focal length within 0.1 % |
 
 Why is the pose ten times more accurate than the auto-detected corners from
@@ -62,11 +62,17 @@ camera image, so they are limited by camera resolution: one camera pixel is
 about 1.75 projector pixels here. The pose clicks are extrapolated along
 **face interiors** (a local homography fitted to hundreds of decoded pixels
 next to the corner), and a 3D model then ties all the faces together. Where
-two detected faces meet, FACADE recovers the shared edge the same way: the
-camera→camera map H_B⁻¹·H_A of two face homographies is a planar homology
-whose fixed line *is* the image of the shared edge. On the box this cut the
-shared corner's error from 1.6 px to 1.0 px. Silhouette edges against the
-background have no second face to do this with.
+two detected faces meet there is, in principle, a better edge than the
+outline: the camera→camera map H_B⁻¹·H_A of two face homographies is a planar
+homology whose fixed line *is* the image of the shared edge. In practice its
+position error scales with 1 / (how fast the two faces' maps diverge across
+the edge). With the camera close to the projector, as in the studio, that
+divergence is small and the line wanders by several pixels from capture to
+capture. FACADE therefore lets it replace an outline-fitted edge only when the
+two agree to about a camera pixel. In the studio they never do; the gate keeps
+results stable (1.24–1.34 px RMS over five captures) instead of occasionally
+4 px. The homology pays off when the camera sits well off the projector's
+axis.
 
 Real hardware is worse than the studio, in predictable ways:
 
