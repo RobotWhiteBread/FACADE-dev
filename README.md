@@ -60,10 +60,10 @@ see [docs/08](docs/08-reality-check.md)).
 | --- | --- | --- |
 | Projector pose from 12 corner clicks: every model corner vs truth | **0.07–0.14 px** RMS | **0.37–1.0 px** RMS |
 | Same from plain clicks, some wrong (RANSAC rejects them) | 0.08–0.19 px | 1.0–1.25 px |
-| Auto-detected box corners vs truth | 0.9–1.7 px | 2.7–3.6 px typical (a first guess, not final) |
+| Auto-detected box corners vs truth | 0.9–1.7 px | 2.7–3.9 px typical (a first guess, not final) |
 | Camera lens distortion, estimated from the decode alone | ≈ 0, left off | face residual 0.8–1.2 → 0.34 px |
 | Radiometric compensation on figured oak (flat field, p90/p10) | 9.5× → 2.35× | 7.5× → 2.33× |
-| Closed loop: unmeasured brown paper vs the oak around it | contrast 51 % → 22 % | 44–47 % → 32–36 % |
+| Closed loop: unmeasured brown paper vs the oak around it | contrast 51 % → 12–22 % | 44–47 % → 27–36 % |
 | Objects placed on the sideboard / false objects under moving content | found / 0 | found / 0 |
 | Generative bridge (SD 1.5 + ControlNet-depth + LCM + TAESD, RTX 4060 laptop) | 2.4 fps at 512×288 | — |
 

@@ -83,9 +83,9 @@ realism:
 | Lens distortion estimated from the decode | ≈ 0, left off | k1 ≈ 0.029; face residual 0.8–1.2 → 0.34 px |
 | Pose from 12 corner clicks, every model corner vs truth | 0.07–0.14 px | **0.37–1.0 px** |
 | Pose from plain clicks with mis-clicks | 0.08–0.19 px | 1.0–1.25 px |
-| Auto-detected box corners vs truth | 0.9–1.7 px | 2.7–3.6 px typical, up to ~10 px |
+| Auto-detected box corners vs truth | 0.9–1.7 px | 2.7–3.9 px typical, up to ~10 px |
 | Compensation, flat-field brightness spread p90/p10 | 9.5× → 2.35× | 7.5× → 2.33× |
-| Closed loop, unmeasured brown paper vs oak (contrast) | 51 % → 22 % | 44–47 % → 32–36 % |
+| Closed loop, unmeasured brown paper vs oak (contrast) | 51 % → 12–22 % | 44–47 % → 27–36 % |
 | False objects under animated content | 0 | 0 (lag estimated: 2 frames) |
 | Objects placed on the sideboard | found | found |
 | Measured response exponent | 0.999 | 1.067 |
