@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FACADE — projector output</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #hint { position: fixed; inset: auto 0 24px 0; text-align: center; font: 13px system-ui, sans-serif; color: #888; transition: opacity 1s; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <canvas></canvas>
+  <div id="hint">Drag this window to the projector display, then double-click for full screen. The operator window drives it.</div>
+  <script>
+    document.addEventListener('dblclick', () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); });
+    setTimeout(() => { document.getElementById('hint').style.opacity = 0; }, 4000);
+  </script>
+</body>
+</html>

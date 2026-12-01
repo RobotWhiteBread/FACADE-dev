@@ -66,13 +66,22 @@ export function maxAreaQuad(hull) {
   return idx.map((i) => hull[i]);
 }
 
-/** Order 4 points as TL, TR, BR, BL (image coords, y down). */
+/**
+ * Order 4 points as TL, TR, BR, BL (image coords, y down): clockwise around
+ * the centroid, starting at the left end of the top edge (the edge with the
+ * smallest mean y). Robust for thin, steeply foreshortened faces where "the
+ * point with the smallest x + y" is not the top-left corner.
+ */
 export function orderQuad(pts) {
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
   const sorted = pts.slice().sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
-  // angles ascending from −π: TL first (≈ −3π/4), then TR, BR, BL.
-  let start = 0, bestS = Infinity;
-  sorted.forEach((p, i) => { const s = p[0] + p[1]; if (s < bestS) { bestS = s; start = i; } });
+  let start = 0, best = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const a = sorted[i], b = sorted[(i + 1) % 4];
+    if (b[0] <= a[0]) continue; // the top edge runs left -> right in clockwise order
+    const my = (a[1] + b[1]) / 2;
+    if (my < best) { best = my; start = i; }
+  }
   return [0, 1, 2, 3].map((k) => sorted[(start + k) % 4]);
 }
 

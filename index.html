@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FACADE — projection mapping rig</title>
+  <meta name="description" content="Browser projection-mapping rig: homography mapping, structured-light auto-calibration, projector pose from a 3D model, radiometric compensation and camera-in-the-loop content, with a virtual studio to rehearse in.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 8l12-4 12 4v16l-12 4-12-4z' fill='%23111'/%3E%3Cpath d='M4 8l12 4 12-4M16 12v16' stroke='%23ffb547' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/", "lil-gui": "./vendor/lil-gui/lil-gui.esm.js" } }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <header id="top"></header>
+    <aside id="side">
+      <nav id="tabs"></nav>
+      <div id="panel"></div>
+    </aside>
+    <main id="stage">
+      <canvas id="viewport"></canvas>
+      <svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg>
+    </main>
+    <footer id="status"><span id="status-msg">Loading…</span><span id="status-fps"></span></footer>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
